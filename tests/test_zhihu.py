@@ -46,6 +46,21 @@ def test_search_hit_to_item_maps_article():
     assert item.content == "文章正文"
 
 
+def test_search_hit_to_item_strips_highlight_tags_from_title():
+    """知乎搜索会把命中词包成 <em>，标题也得去标签，不能带进库。"""
+    item = search_hit_to_item({
+        "object": {"type": "answer", "id": "1", "excerpt": "正文",
+                   "question": {"id": "2", "name": "你用<em>AI编程</em>用到什么深度了？"}},
+    })
+    assert item.title == "你用AI编程用到什么深度了？"
+
+    art = search_hit_to_item({
+        "object": {"type": "article", "id": "3",
+                   "title": "最新<em>AI编程</em>工具横评", "content": "x"},
+    })
+    assert art.title == "最新AI编程工具横评"
+
+
 def test_search_hit_to_item_answer_without_question_uses_short_url():
     """搜索返回的 answer 常不带 question 字段，不能拼出 /question//answer/ 畸形链接。"""
     item = search_hit_to_item({

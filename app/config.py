@@ -31,6 +31,11 @@ class Settings:
         self.min_sleep: float = float(os.getenv("CRAWLER_MIN_SLEEP", "0.8"))
         self.max_sleep: float = float(os.getenv("CRAWLER_MAX_SLEEP", "2.5"))
         self.nav_timeout_ms: int = int(os.getenv("CRAWLER_NAV_TIMEOUT_MS", "30000"))
+        # 独立模式：抓完自己存进本地 SQLite，并开放自带界面。
+        # 关着（默认）就是纯边车 —— 只抓不存，结果交给 8305 入库。
+        self.standalone: bool = os.getenv("CRAWLER_STANDALONE", "0") in ("1", "true", "True")
+        self.sqlite_path: str = os.getenv(
+            "CRAWLER_SQLITE_PATH", str(_PROJECT_ROOT / "data" / "crawler.db"))
 
 
 @lru_cache

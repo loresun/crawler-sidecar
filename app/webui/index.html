@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>社区采集器</title>
+<!--
+  刻意零外部依赖：不引 CDN、不引框架，样式与脚本全内联。
+  这个项目要能整体拷走就跑，多一个外部依赖就多一处装不上的可能。
+-->
+<style>
+:root{
+  --bg:#f7f8fa; --card:#fff; --line:#e5e7eb; --text:#111827; --muted:#6b7280;
+  --brand:#4f46e5; --brand-bg:#eef2ff; --ok:#059669; --ok-bg:#ecfdf5;
+  --bad:#dc2626; --bad-bg:#fef2f2; --warn:#b45309;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0f1115; --card:#171a21; --line:#282d38; --text:#e5e7eb; --muted:#9ca3af;
+         --brand:#818cf8; --brand-bg:#1e1b4b; --ok:#34d399; --ok-bg:#052e23;
+         --bad:#f87171; --bad-bg:#3f1414; --warn:#fbbf24; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--muted);font-size:13px;margin:0}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.between{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:16px 0}
+.pill{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--brand-bg);color:var(--brand)}
+.pill.ok{background:var(--ok-bg);color:var(--ok)} .pill.bad{background:var(--bad-bg);color:var(--bad)}
+.pill.muted{background:var(--line);color:var(--muted)}
+.stat{color:var(--muted);font-size:13px} .stat b{color:var(--text)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:20px 0 16px;overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;
+  font-size:14px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.tabs button.on{color:var(--brand);border-bottom-color:var(--brand);font-weight:500}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+input,select,textarea{background:var(--card);color:var(--text);border:1px solid var(--line);
+  border-radius:8px;padding:8px 10px;font:inherit;font-size:14px}
+input:focus,select:focus{outline:2px solid var(--brand);outline-offset:-1px}
+button.btn{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:9px 16px;
+  font-size:14px;cursor:pointer}
+button.btn:disabled{opacity:.5;cursor:not-allowed}
+button.ghost{background:none;border:1px solid var(--line);color:var(--text);
+  border-radius:8px;padding:7px 12px;font-size:13px;cursor:pointer}
+button.seg{background:none;border:1px solid var(--line);color:var(--muted);
+  border-radius:8px;padding:7px 14px;font-size:14px;cursor:pointer}
+button.seg.on{border-color:var(--brand);background:var(--brand-bg);color:var(--brand)}
+.item{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;
+  margin-bottom:10px;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.item:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.07)}
+.item h3{margin:6px 0 0;font-size:14px;font-weight:500;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{font-size:12px;color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:48px 0;font-size:14px}
+.banner{border-radius:10px;padding:14px;margin-bottom:16px;font-size:13px}
+.banner.bad{background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad)}
+.banner.ok{background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok)}
+.drawer{position:fixed;inset:0;z-index:50;display:none}
+.drawer.show{display:flex}
+.drawer .mask{flex:1;background:rgba(0,0,0,.45)}
+.drawer .panel{width:100%;max-width:640px;background:var(--card);height:100%;
+  overflow-y:auto;padding:24px;box-shadow:-4px 0 24px rgba(0,0,0,.15)}
+.body-text{white-space:pre-wrap;color:var(--text);margin:14px 0 22px}
+.cmt{margin-bottom:14px} .cmt .who{font-size:13px;font-weight:500}
+.cmt .txt{font-size:13px;color:var(--muted);white-space:pre-wrap;margin-top:2px}
+.cmt .kids{border-left:2px solid var(--line);padding-left:10px;margin:8px 0 0 6px}
+a{color:var(--brand)}
+code{background:var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="between">
+    <div>
+      <h1>社区采集器</h1>
+      <p class="sub">知乎 / 微博 / 贴吧 —— 接管本机已登录的 Chrome，数据存本地 SQLite</p>
+    </div>
+    <div class="row">
+      <span class="stat">正文 <b id="s-docs">0</b></span>
+      <span class="stat">评论 <b id="s-cmts">0</b></span>
+      <span class="stat">账号 <b id="s-accs">0</b></span>
+      <button class="ghost" id="btn-health">自检</button>
+    </div>
+  </div>
+
+  <div class="banner bad" id="banner" style="display:none"></div>
+
+  <div class="grid" id="platform-cards"></div>
+
+  <div class="tabs">
+    <button data-tab="run" class="on">发起采集</button>
+    <button data-tab="items">内容</button>
+    <button data-tab="accounts">账号</button>
+  </div>
+
+  <!-- 采集 -->
+  <section data-pane="run">
+    <div class="card">
+      <div class="row" style="margin-bottom:14px">
+        <button class="seg on" data-mode="search">关键词</button>
+        <button class="seg" data-mode="detail">链接</button>
+        <button class="seg" data-mode="creator">按账号</button>
+      </div>
+      <p class="sub" id="mode-hint" style="margin-bottom:12px"></p>
+      <div class="row" style="align-items:flex-end">
+        <div style="flex:1;min-width:240px">
+          <label id="in-label">关键词</label>
+          <input id="in-target" style="width:100%" placeholder="例如：AI 编程">
+        </div>
+        <div><label>平台</label><select id="in-platform"></select></div>
+        <div><label>条数</label><input id="in-limit" type="number" value="20" min="1" max="50" style="width:80px"></div>
+        <div><label>评论</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text);font-size:14px;margin:0">
+            <input id="in-comments" type="checkbox" checked style="width:auto">采评论
+          </label>
+        </div>
+        <button class="btn" id="btn-run">开始采集</button>
+      </div>
+    </div>
+    <div class="card" id="run-result" style="display:none;margin-top:12px"></div>
+  </section>
+
+  <!-- 内容 -->
+  <section data-pane="items" style="display:none">
+    <div class="row" style="align-items:flex-end;margin-bottom:14px">
+      <div><label>平台</label><select id="f-platform"><option value="">全部</option></select></div>
+      <div style="flex:1;min-width:200px"><label>搜索标题/正文</label>
+        <input id="f-keyword" style="width:100%" placeholder="回车搜索"></div>
+      <button class="ghost" id="btn-query">查询</button>
+    </div>
+    <div id="item-list"></div>
+    <div class="row" id="pager" style="justify-content:space-between;display:none">
+      <span class="stat">共 <b id="p-total">0</b> 条</span>
+      <span class="row"><button class="ghost" id="p-prev">上一页</button>
+        <button class="ghost" id="p-next">下一页</button></span>
+    </div>
+  </section>
+
+  <!-- 账号 -->
+  <section data-pane="accounts" style="display:none">
+    <div class="grid" id="account-list"></div>
+  </section>
+</div>
+
+<div class="drawer" id="drawer">
+  <div class="mask"></div>
+  <div class="panel" id="drawer-body"></div>
+</div>
+
+<script>
+const $  = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+const esc = (s) => String(s == null ? '' : s)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const LABEL = {zhihu:'知乎', weibo:'微博', tieba:'贴吧'};
+const lab = (p) => LABEL[p] || p;
+const fmt = (v) => v ? String(v).replace('T',' ').slice(0,16) : '—';
+
+const S = {mode:'search', tab:'run', offset:0, limit:20, total:0, platforms:[]};
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+  return d;
+}
+
+// ---------- 健康 / 统计 ----------
+async function loadHealth() {
+  $('#btn-health').textContent = '检查中…';
+  try {
+    const h = await api('/healthz');
+    S.platforms = Object.keys(h.platforms || {});
+    $('#platform-cards').innerHTML = S.platforms.map(p => {
+      const li = h.platforms[p].logged_in;
+      return `<div class="card"><div class="between" style="margin-bottom:6px">
+          <strong>${esc(lab(p))}</strong>
+          <span class="pill ${li ? 'ok' : 'bad'}">${li ? '已登录' : '未登录'}</span>
+        </div><div class="stat" id="pc-${p}">—</div></div>`;
+    }).join('');
+    const sel = ['#in-platform', '#f-platform'];
+    sel.forEach((s, i) => {
+      const el = $(s);
+      const head = i === 1 ? '<option value="">全部</option>' : '';
+      el.innerHTML = head + S.platforms.map(p =>
+        `<option value="${p}">${esc(lab(p))}</option>`).join('');
+    });
+    if (!h.browser_connected) {
+      showBanner('浏览器连不上（CDP）。确认 Chrome 带 --remote-debugging-port=9222 在跑：'
+        + '<code>curl 127.0.0.1:9222/json/version</code>' + (h.error ? '<br>' + esc(h.error) : ''));
+    } else { hideBanner(); }
+    $('#btn-health').textContent = h.ok ? '状态正常' : '有异常';
+  } catch (e) {
+    showBanner('自检失败：' + esc(e.message));
+    $('#btn-health').textContent = '自检';
+  }
+}
+function showBanner(html) { const b = $('#banner'); b.innerHTML = html; b.style.display = 'block'; }
+function hideBanner() { $('#banner').style.display = 'none'; }
+
+async function loadStats() {
+  try {
+    const s = await api('/api/stats');
+    $('#s-docs').textContent = s.documents;
+    $('#s-cmts').textContent = s.comments;
+    $('#s-accs').textContent = s.accounts;
+    (s.platforms || []).forEach(p => {
+      const el = $('#pc-' + p.platform);
+      if (el) el.innerHTML = `正文 <b>${p.documents}</b>　评论 <b>${p.comments}</b>　账号 <b>${p.accounts}</b>`;
+    });
+  } catch (e) {
+    if (String(e.message).includes('边车模式')) {
+      showBanner('当前是<b>边车模式</b>：只抓不存，数据在 8305。'
+        + '要用本页的内容浏览，请设 <code>CRAWLER_STANDALONE=1</code> 后重启。');
+    }
+  }
+}
+
+// ---------- Tab ----------
+$$('.tabs button').forEach(b => b.onclick = () => {
+  S.tab = b.dataset.tab;
+  $$('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $$('[data-pane]').forEach(p => p.style.display = p.dataset.pane === S.tab ? '' : 'none');
+  if (S.tab === 'items') loadItems(0);
+  if (S.tab === 'accounts') loadAccounts();
+});
+
+// ---------- 采集 ----------
+const HINT = {
+  search:  '按关键词搜索该平台，正文与评论一起入本地库。',
+  detail:  '直接给内容链接，多条用换行或逗号分隔。',
+  creator: '盯住某个账号采它的作品，同时记下资料卡。',
+};
+const PH = {
+  search:  '例如：AI 编程',
+  detail:  'https://…（多条换行分隔）',
+  creator: {zhihu:'知乎 url_token（主页 /people/ 后那串）',
+            weibo:'微博数字 uid',
+            tieba:'贴吧 portrait，形如 tb.1.xxxx.yyyy'},
+};
+function syncMode() {
+  $('#mode-hint').textContent = HINT[S.mode];
+  $('#in-label').textContent = {search:'关键词', detail:'链接', creator:'账号 ID'}[S.mode];
+  const ph = S.mode === 'creator' ? (PH.creator[$('#in-platform').value] || '账号 ID') : PH[S.mode];
+  $('#in-target').placeholder = ph;
+}
+$$('[data-mode]').forEach(b => b.onclick = () => {
+  S.mode = b.dataset.mode;
+  $$('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
+  syncMode();
+});
+$('#in-platform').onchange = syncMode;
+
+$('#btn-run').onclick = async () => {
+  const target = $('#in-target').value.trim();
+  if (!target) return;
+  const btn = $('#btn-run');
+  btn.disabled = true; btn.textContent = '采集中…';
+  const box = $('#run-result'); box.style.display = 'block'; box.innerHTML = '<p class="stat">正在采集…</p>';
+  try {
+    const withC = $('#in-comments').checked;
+    const body = {limit: +$('#in-limit').value || 20,
+                  with_comments: withC, comment_limit: withC ? 20 : 0};
+    if (S.mode === 'search') body.keyword = target;
+    else if (S.mode === 'creator') body.user_id = target;
+    else body.urls = target.split(/[\n,，]+/).map(s => s.trim()).filter(Boolean);
+
+    const r = await api(`/crawl/${$('#in-platform').value}/${S.mode}`,
+      {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const errs = (r.errors || []).map(e => `<div class="stat" style="color:var(--warn)">${esc(e.error)}</div>`).join('');
+    box.innerHTML = `<div class="row"><span class="pill ok">采集完成</span>
+      <span class="stat">抓到 <b>${(r.items||[]).length}</b></span>
+      <span class="stat">评论 <b>${(r.comments||[]).length}</b></span>
+      ${r.profile ? '<span class="stat">资料卡已更新</span>' : ''}</div>${errs}`;
+    await loadStats();
+  } catch (e) {
+    box.innerHTML = `<div class="row"><span class="pill bad">采集失败</span>
+      <span class="stat">${esc(e.message)}</span></div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '开始采集';
+  }
+};
+
+// ---------- 内容 ----------
+async function loadItems(offset) {
+  S.offset = offset;
+  const q = new URLSearchParams({limit: S.limit, offset});
+  if ($('#f-platform').value) q.set('platform', $('#f-platform').value);
+  if ($('#f-keyword').value.trim()) q.set('keyword', $('#f-keyword').value.trim());
+  const box = $('#item-list');
+  box.innerHTML = '<div class="empty">加载中…</div>';
+  try {
+    const d = await api('/api/documents?' + q);
+    S.total = d.total;
+    if (!d.items.length) {
+      box.innerHTML = '<div class="empty">还没有内容。去「发起采集」跑一次。</div>';
+      $('#pager').style.display = 'none';
+      return;
+    }
+    box.innerHTML = d.items.map(it => `
+      <div class="item" data-id="${it.id}">
+        <div class="row" style="gap:8px">
+          <span class="pill">${esc(lab(it.platform))}</span>
+          <span class="meta">${esc(it.author_name || '—')}</span>
+          <span class="meta">${esc(fmt(it.published_at || it.created_at))}</span>
+          <span style="margin-left:auto" class="meta">
+            ${it.comment_count ? '💬 ' + it.comment_count + '　' : ''}${it.word_count || 0} 字</span>
+        </div>
+        <h3>${esc(it.title)}</h3>
+      </div>`).join('');
+    $$('#item-list .item').forEach(el => el.onclick = () => openDoc(el.dataset.id));
+    $('#p-total').textContent = d.total;
+    $('#pager').style.display = (d.total > d.items.length || offset > 0) ? 'flex' : 'none';
+    $('#p-prev').disabled = offset === 0;
+    $('#p-next').disabled = offset + S.limit >= d.total;
+  } catch (e) {
+    box.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+}
+$('#btn-query').onclick = () => loadItems(0);
+$('#f-platform').onchange = () => loadItems(0);
+$('#f-keyword').onkeydown = (e) => { if (e.key === 'Enter') loadItems(0); };
+$('#p-prev').onclick = () => loadItems(Math.max(0, S.offset - S.limit));
+$('#p-next').onclick = () => loadItems(S.offset + S.limit);
+
+// ---------- 详情 ----------
+function cmtHtml(c) {
+  const kids = (c.children || []).map(s =>
+    `<div class="cmt"><div class="who">${esc(s.author_name || '匿名')}</div>
+     <div class="txt">${esc(s.content)}</div></div>`).join('');
+  return `<div class="cmt">
+    <div class="who">${esc(c.author_name || '匿名')}
+      ${c.like_count ? `<span class="meta">　👍 ${c.like_count}</span>` : ''}</div>
+    <div class="txt">${esc(c.content)}</div>
+    ${kids ? `<div class="kids">${kids}</div>` : ''}</div>`;
+}
+async function openDoc(id) {
+  const d = await api('/api/documents/' + id);
+  const n = (d.comments || []).reduce((a, c) => a + 1 + (c.children || []).length, 0);
+  const stats = Object.entries(d.stats || {}).map(([k, v]) =>
+    `<span class="meta">${esc(k)} ${esc(v)}</span>`).join('　');
+  $('#drawer-body').innerHTML = `
+    <div class="between">
+      <div>
+        <div class="row" style="gap:8px"><span class="pill">${esc(lab(d.platform))}</span>
+          <span class="meta">${esc(d.author_name || '—')}</span></div>
+        <h2 style="font-size:17px;margin:8px 0">${esc(d.title)}</h2>
+        <div class="row" style="gap:10px">${stats}
+          <a href="${esc(d.url)}" target="_blank" rel="noopener">原文 ↗</a></div>
+      </div>
+      <button class="ghost" id="drawer-close">✕</button>
+    </div>
+    <div class="body-text">${esc(d.content)}</div>
+    <div style="border-top:1px solid var(--line);padding-top:14px">
+      <strong style="font-size:14px">评论 <span class="meta">(${n})</span></strong>
+      <div style="margin-top:12px">${
+        (d.comments || []).length ? d.comments.map(cmtHtml).join('')
+                                  : '<p class="stat">这条没有采到评论。</p>'}</div>
+    </div>`;
+  $('#drawer').classList.add('show');
+  $('#drawer-close').onclick = closeDrawer;
+}
+function closeDrawer() { $('#drawer').classList.remove('show'); }
+$('#drawer .mask').onclick = closeDrawer;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
+// ---------- 账号 ----------
+async function loadAccounts() {
+  const box = $('#account-list');
+  try {
+    const d = await api('/api/accounts');
+    if (!d.accounts.length) {
+      box.innerHTML = '<div class="empty">还没有账号。用「按账号」模式采一次就会记下来。</div>';
+      return;
+    }
+    box.innerHTML = d.accounts.map(a => `
+      <div class="card">
+        <div class="row" style="gap:8px;margin-bottom:6px">
+          <span class="pill">${esc(lab(a.platform))}</span>
+          <strong>${esc(a.nickname || a.account_id)}</strong>
+        </div>
+        <div class="meta" style="margin-bottom:8px">${esc(a.description || '')}</div>
+        <div class="stat">
+          ${a.follower_count != null ? `粉丝 <b>${a.follower_count}</b>　` : ''}
+          ${a.following_count != null ? `关注 <b>${a.following_count}</b>　` : ''}
+          ${a.post_count != null ? `作品 <b>${a.post_count}</b>` : ''}
+        </div>
+        <div class="meta" style="margin-top:8px">同步于 ${esc(fmt(a.last_synced_at))}</div>
+      </div>`).join('');
+  } catch (e) {
+    box.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+}
+
+$('#btn-health').onclick = () => { loadHealth(); loadStats(); };
+syncMode();
+loadHealth().then(loadStats);
+</script>
+</body>
+</html>

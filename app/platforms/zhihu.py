@@ -71,7 +71,8 @@ def search_hit_to_item(hit: Dict[str, Any]) -> Optional[Item]:
         return Item(
             item_key=f"answer_{oid}",
             url=url,
-            title=(obj.get("question") or {}).get("name") or "",
+            # 标题也要去标签：搜索结果会把命中词包成 <em>，直接存会带进库
+            title=html_to_text((obj.get("question") or {}).get("name") or ""),
             content=content,
             author=Author(name=author.get("name"), id=author.get("url_token")),
             published_at=_ts_to_iso(obj.get("created_time")),
@@ -81,7 +82,7 @@ def search_hit_to_item(hit: Dict[str, Any]) -> Optional[Item]:
         return Item(
             item_key=f"article_{oid}",
             url=f"https://zhuanlan.zhihu.com/p/{oid}",
-            title=obj.get("title") or "",
+            title=html_to_text(obj.get("title") or ""),
             content=content,
             author=Author(name=author.get("name"), id=author.get("url_token")),
             published_at=_ts_to_iso(obj.get("created") or obj.get("created_time")),

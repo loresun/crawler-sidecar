@@ -1,6 +1,28 @@
 # crawler-sidecar (:8313)
 
-知乎 / 微博 / 贴吧 的采集边车。**只抓取与归一化，不碰数据库** —— 入库由 8305 负责。
+知乎 / 微博 / 贴吧 的采集器。接管本机已登录的 Chrome，不用扫码、不用维护 cookie。
+
+## 两种运行形态
+
+| | 边车模式（默认） | 独立模式 |
+|---|---|---|
+| 开关 | `CRAWLER_STANDALONE=0` | `CRAWLER_STANDALONE=1` |
+| 抓取 | ✅ | ✅ |
+| 存储 | ❌ 交给 8305 入 MySQL | ✅ 自己的本地 SQLite |
+| 界面 | ❌ 用 8305 的 `/social` | ✅ 自带，访问 `/` |
+| 依赖 | 需要 8305 | **无，可整体分发** |
+
+独立模式是为了「把这套东西整个拷给别人」：对方配一个 SQLite 路径就能跑起来，
+不需要 MySQL、不需要 8305。自带界面刻意零外部依赖（不引 CDN、不引框架，
+样式与脚本全内联在 `app/webui/index.html`），少一个依赖就少一处装不上的可能。
+
+```bash
+CRAWLER_STANDALONE=1 CRAWLER_SQLITE_PATH=./data/crawler.db python run.py
+# 打开 http://127.0.0.1:8313/
+```
+
+⚠️ 独立模式的存储层（`app/store.py`）**刻意不复用 8305 的代码**。这份重复是
+可分发性的代价，是有意的。
 
 ## 原理
 
@@ -22,6 +44,8 @@ playwright driver 与 CDP 连接是模块级单例并按需重连（每请求起
 | POST | `/crawl/{platform}/detail` | 按链接取正文 |
 | POST | `/crawl/{platform}/creator` | 账号追更，额外返回 `profile` |
 | GET | `/healthz` | 浏览器连通性 + 各平台登录态 |
+| GET | `/` | 自带界面（仅独立模式有数据） |
+| GET | `/api/stats` · `/api/documents` · `/api/documents/{id}` · `/api/accounts` | 独立模式的数据接口；边车模式下返回 409 |
 
 `platform` ∈ `zhihu` / `weibo` / `tieba`。返回统一为
 `{platform, items[], comments[], profile?, errors[]}`。
