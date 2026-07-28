@@ -81,6 +81,7 @@ code{background:var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
       <p class="sub">知乎 / 微博 / 贴吧 —— 接管本机已登录的 Chrome，数据存本地 SQLite</p>
     </div>
     <div class="row">
+      <span class="pill muted" id="s-backend" title="数据落在哪个库">—</span>
       <span class="stat">正文 <b id="s-docs">0</b></span>
       <span class="stat">评论 <b id="s-cmts">0</b></span>
       <span class="stat">账号 <b id="s-accs">0</b></span>
@@ -209,6 +210,9 @@ async function loadStats() {
     $('#s-docs').textContent = s.documents;
     $('#s-cmts').textContent = s.comments;
     $('#s-accs').textContent = s.accounts;
+    const be = $('#s-backend');
+    be.textContent = s.backend === 'mysql' ? 'MySQL' : '独立 SQLite';
+    be.title = '数据落在：' + (s.db || '');
     (s.platforms || []).forEach(p => {
       const el = $('#pc-' + p.platform);
       if (el) el.innerHTML = `正文 <b>${p.documents}</b>　评论 <b>${p.comments}</b>　账号 <b>${p.accounts}</b>`;

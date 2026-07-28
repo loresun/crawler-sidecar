@@ -10,6 +10,7 @@ def _tmp_db(tmp_path, monkeypatch):
     """每个用例一个独立库文件，互不干扰。"""
     s = get_settings()
     monkeypatch.setattr(s, "sqlite_path", str(tmp_path / "t.db"), raising=False)
+    monkeypatch.setattr(s, "db_backend", "sqlite", raising=False)
     store.reset_cache()
     yield
     store.reset_cache()

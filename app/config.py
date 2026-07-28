@@ -31,11 +31,26 @@ class Settings:
         self.min_sleep: float = float(os.getenv("CRAWLER_MIN_SLEEP", "0.8"))
         self.max_sleep: float = float(os.getenv("CRAWLER_MAX_SLEEP", "2.5"))
         self.nav_timeout_ms: int = int(os.getenv("CRAWLER_NAV_TIMEOUT_MS", "30000"))
-        # 独立模式：抓完自己存进本地 SQLite，并开放自带界面。
+        # 独立模式：抓完自己存进本地库，并开放自带界面。
         # 关着（默认）就是纯边车 —— 只抓不存，结果交给 8305 入库。
         self.standalone: bool = os.getenv("CRAWLER_STANDALONE", "0") in ("1", "true", "True")
+        # 独立模式落哪种库：sqlite（默认，零依赖可分发）/ mysql（接现成实例）
+        self.db_backend: str = os.getenv("CRAWLER_DB_BACKEND", "sqlite").lower()
         self.sqlite_path: str = os.getenv(
             "CRAWLER_SQLITE_PATH", str(_PROJECT_ROOT / "data" / "crawler.db"))
+        # MySQL 连接参数（仅 db_backend=mysql 时用到；pymysql 是可选依赖）
+        self.mysql_host: str = os.getenv("CRAWLER_MYSQL_HOST", "127.0.0.1")
+        self.mysql_port: int = int(os.getenv("CRAWLER_MYSQL_PORT", "3306"))
+        self.mysql_user: str = os.getenv("CRAWLER_MYSQL_USER", "root")
+        self.mysql_password: str = os.getenv("CRAWLER_MYSQL_PASSWORD", "")
+        self.mysql_db: str = os.getenv("CRAWLER_MYSQL_DB", "crawler")
+        self.mysql_charset: str = os.getenv("CRAWLER_MYSQL_CHARSET", "utf8mb4")
+
+    def db_identity(self) -> str:
+        """当前库的唯一标识 —— 换库要重新建表，靠这个判断。"""
+        if self.db_backend == "mysql":
+            return f"mysql://{self.mysql_host}:{self.mysql_port}/{self.mysql_db}"
+        return f"sqlite://{self.sqlite_path}"
 
 
 @lru_cache

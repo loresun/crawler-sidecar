@@ -5,3 +5,4 @@ playwright>=1.44
 pydantic>=2
 pytest>=8
 pytest-asyncio>=0.23
+pymysql>=1.1  # 可选：仅 CRAWLER_DB_BACKEND=mysql 时需要

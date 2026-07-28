@@ -16,13 +16,31 @@
 不需要 MySQL、不需要 8305。自带界面刻意零外部依赖（不引 CDN、不引框架，
 样式与脚本全内联在 `app/webui/index.html`），少一个依赖就少一处装不上的可能。
 
+### 独立模式的两种库
+
+`CRAWLER_DB_BACKEND` = `sqlite`（默认）或 `mysql`。
+
 ```bash
+# 独立 SQLite —— 零依赖，拷走就能跑
 CRAWLER_STANDALONE=1 CRAWLER_SQLITE_PATH=./data/crawler.db python run.py
-# 打开 http://127.0.0.1:8313/
+
+# MySQL —— 已经有实例的场景（需要 pip install pymysql）
+CRAWLER_STANDALONE=1 CRAWLER_DB_BACKEND=mysql \
+  CRAWLER_MYSQL_HOST=127.0.0.1 CRAWLER_MYSQL_USER=xxx \
+  CRAWLER_MYSQL_PASSWORD=xxx CRAWLER_MYSQL_DB=crawler python run.py
+
+# 打开 http://127.0.0.1:8313/ ，页头会显示当前落在哪个库
 ```
 
-⚠️ 独立模式的存储层（`app/store.py`）**刻意不复用 8305 的代码**。这份重复是
-可分发性的代价，是有意的。
+表名统一带 `crawler_` 前缀（`crawler_documents` / `crawler_comments` /
+`crawler_accounts`）—— 这样即使把它指向一个已有的 MySQL（比如 8305 的 aidocs），
+也不会跟人家的 `documents` 撞车。
+
+`pymysql` 是**可选依赖**：不装完全不影响 SQLite 模式，只有真选了 mysql 才会 import
+（没装会给一句人话，不是裸 ImportError）。
+
+⚠️ 独立模式的存储层（`app/store.py` + `app/db.py`）**刻意不复用 8305 的代码**。
+这份重复是可分发性的代价，是有意的。
 
 ## 原理
 
