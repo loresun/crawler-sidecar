@@ -4,5 +4,8 @@ from __future__ import annotations
 from typing import Dict
 
 from app.platforms.base import BasePlatform
+from app.platforms.weibo import Weibo
 
-REGISTRY: Dict[str, BasePlatform] = {}
+REGISTRY: Dict[str, BasePlatform] = {
+    "weibo": Weibo(),
+}
