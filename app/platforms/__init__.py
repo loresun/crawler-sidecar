@@ -1,0 +1,8 @@
+"""平台注册表 —— 加平台只改这里。"""
+from __future__ import annotations
+
+from typing import Dict
+
+from app.platforms.base import BasePlatform
+
+REGISTRY: Dict[str, BasePlatform] = {}
