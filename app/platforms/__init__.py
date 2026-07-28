@@ -5,7 +5,9 @@ from typing import Dict
 
 from app.platforms.base import BasePlatform
 from app.platforms.weibo import Weibo
+from app.platforms.zhihu import Zhihu
 
 REGISTRY: Dict[str, BasePlatform] = {
     "weibo": Weibo(),
+    "zhihu": Zhihu(),
 }
