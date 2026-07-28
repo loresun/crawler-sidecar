@@ -1,0 +1,80 @@
+# crawler-sidecar (:8313)
+
+知乎 / 微博 / 贴吧 的采集边车。**只抓取与归一化，不碰数据库** —— 入库由 8305 负责。
+
+## 原理
+
+用 Playwright `connect_over_cdp` 接管本机 `127.0.0.1:9222` 上已登录的 Chrome，
+**复用 `browser.contexts[0]`（默认 context）**，因此天然带着用户的真实登录态与
+指纹，不需要维护 cookie 文件、不需要扫码。
+
+> ⚠️ 绝不能改成 `browser.new_context()` —— 那是干净上下文，不带登录 cookie，
+> 接管 9222 就失去了全部意义。
+
+playwright driver 与 CDP 连接是模块级单例并按需重连（每请求起一次 driver
+要多花 0.5~1s，调度器批量跑时会被放大）。
+
+## 接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/crawl/{platform}/search` | 关键词搜索 |
+| POST | `/crawl/{platform}/detail` | 按链接取正文 |
+| POST | `/crawl/{platform}/creator` | 账号追更，额外返回 `profile` |
+| GET | `/healthz` | 浏览器连通性 + 各平台登录态 |
+
+`platform` ∈ `zhihu` / `weibo` / `tieba`。返回统一为
+`{platform, items[], comments[], profile?, errors[]}`。
+
+`creator` 的 `user_id` 各平台语义不同：
+
+| 平台 | user_id |
+|---|---|
+| 微博 | 数字 uid |
+| 知乎 | `url_token`（主页 URL 里 `/people/` 后那串） |
+| 贴吧 | `portrait`（形如 `tb.1.xxxx.yyyy`） |
+
+## 运行
+
+pm2 进程名 `crawler-sidecar`：`pm2 restart crawler-sidecar`
+
+依赖 9222 上的 Chrome 常开（由 `cdp-perm-watchdog` 保活）。
+
+测试：`.venv/bin/python -m pytest tests/ -q`（纯解析层单测，不需要浏览器）
+
+## 各平台实测要点
+
+写实现前踩过的坑，改代码前先看这里：
+
+**微博** —— 搜索页链接带 `?refer_flag=`，该值随请求变化，而 8305 用 `source_url`
+做去重键，故 `normalize_weibo_url` 会剥掉查询参数。
+
+**知乎** —— `limit` 不能直接透传给 `search_v3`：每页混着 `ai_zhida` /
+`knowledge_ad` / `relevant_query` 非内容卡片（实测 20 条里仅 16 条可入库），
+所以固定 20 条一页翻、滤够为止。另外搜索返回的 answer 对象常不带 `question`
+字段，缺 qid 时退到 `/answer/{id}`。
+
+**贴吧** —— 三处与常见写法都不同：
+1. 搜索 `/mo/q/search/multsearch` 返回 `data.card_list[]`，只有
+   `cardStyle == "thread"` 是帖子；作者字段叫 `user` 不是 `author`，
+   主键叫 `user_id` 不是 `id`，`portrait` 是完整头像 URL（要抠出 `tb.1.x.y` 段）
+2. PC 页 `/p/{tid}` 的 `.d_post_content` 等选择器**全部命中 0**（正文未服务端
+   渲染），可用的是移动版 `/mo/q/m?kz={tid}`
+3. 楼层选择器是 `li.post_list_item` + 内部 `div.content`。曾用
+   `div[class*=post]`，会匹配到底部「发表回复」表单，抓回来全是
+   「发布 / 下载手机贴吧」垃圾
+
+> 平台限制（非实现缺陷）：贴吧网页版只渲染前几条回复，页面明写「打开贴吧App
+> 查看全部 N 条评论」，故贴吧评论天然只能采到少数几条。
+
+## 排障
+
+- `browser_connected: false` → 先看 `curl http://127.0.0.1:9222/json/version`
+- 某平台 `logged_in: false` → 在那个 Chrome 里重新登录该平台，无需重启本服务
+  （8305 侧会收到 `login_expired` 并推飞书告警）
+
+## 出处
+
+平台接口与三范式（search / detail / creator）的思路参考
+[MediaCrawler](https://github.com/NanmiCoder/MediaCrawler)。该项目是
+**Non-Commercial Learning License 1.1**，本服务为自建知识库自用，未复制其代码。
