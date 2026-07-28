@@ -132,6 +132,70 @@ async def api_accounts(platform: Optional[str] = None) -> Dict[str, Any]:
     return {"accounts": store.list_accounts(platform)}
 
 
+# ---------------- 定时采集（仅独立模式）----------------
+
+class ScheduleReq(BaseModel):
+    name: str
+    cron: str = Field(..., description="标准 5 段 cron：分 时 日 月 周")
+    mode: str = Field("search", pattern="^(search|creator)$")
+    platforms: List[str]
+    targets: List[str]
+    enabled: bool = True
+    limit: int = Field(20, ge=1, le=50)
+    with_comments: bool = True
+    comment_limit: int = Field(20, ge=0, le=100)
+
+
+@router.get("/api/schedules")
+async def api_schedules() -> Dict[str, Any]:
+    _require_standalone()
+    from app import scheduler
+    return {"schedules": scheduler.list_schedules(), "jobs": scheduler.jobs_info()}
+
+
+@router.post("/api/schedules")
+async def api_schedule_create(req: ScheduleReq) -> Dict[str, Any]:
+    _require_standalone()
+    from app import scheduler
+    try:
+        return scheduler.create_schedule(req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.put("/api/schedules/{sid}")
+async def api_schedule_update(sid: int, req: ScheduleReq) -> Dict[str, Any]:
+    _require_standalone()
+    from app import scheduler
+    try:
+        out = scheduler.update_schedule(sid, req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if out is None:
+        raise HTTPException(404, f"未找到规则 {sid}")
+    return out
+
+
+@router.delete("/api/schedules/{sid}")
+async def api_schedule_delete(sid: int) -> Dict[str, Any]:
+    _require_standalone()
+    from app import scheduler
+    if not scheduler.delete_schedule(sid):
+        raise HTTPException(404, f"未找到规则 {sid}")
+    return {"ok": True}
+
+
+@router.post("/api/schedules/{sid}/run")
+async def api_schedule_run(sid: int) -> Dict[str, Any]:
+    """立即跑一次，不等 cron。"""
+    _require_standalone()
+    from app import scheduler
+    try:
+        return await scheduler.run_schedule(sid)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.get("/", response_class=HTMLResponse)
 async def webui() -> str:
     """自带界面。零外部依赖的单文件页面，随项目一起分发。"""

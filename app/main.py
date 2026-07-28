@@ -23,6 +23,16 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=exc.http_status,
                             content={"code": exc.code, "detail": str(exc)})
 
+    @app.on_event("startup")
+    async def _start_scheduler() -> None:
+        """独立模式才起定时采集；边车模式下调度归 8305。"""
+        try:
+            from app import scheduler
+            scheduler.start()
+        except Exception as exc:  # noqa: BLE001
+            # 调度起不来不能连累采集主业
+            log.warning("定时调度启动失败（采集不受影响）: %s", exc)
+
     app.include_router(router)
     from app.platforms import REGISTRY
     log.info("crawler-sidecar ready, platforms=%s", list(REGISTRY))

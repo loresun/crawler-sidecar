@@ -10,6 +10,7 @@
 | 抓取 | ✅ | ✅ |
 | 存储 | ❌ 交给 8305 入 MySQL | ✅ 自己的本地 SQLite |
 | 界面 | ❌ 用 8305 的 `/social` | ✅ 自带，访问 `/` |
+| 定时采集 | ❌ 归 8305 调度 | ✅ 自带，规则存库、界面里增删改 |
 | 依赖 | 需要 8305 | **无，可整体分发** |
 
 独立模式是为了「把这套东西整个拷给别人」：对方配一个 SQLite 路径就能跑起来，
@@ -64,6 +65,7 @@ playwright driver 与 CDP 连接是模块级单例并按需重连（每请求起
 | GET | `/healthz` | 浏览器连通性 + 各平台登录态 |
 | GET | `/` | 自带界面（仅独立模式有数据） |
 | GET | `/api/stats` · `/api/documents` · `/api/documents/{id}` · `/api/accounts` | 独立模式的数据接口；边车模式下返回 409 |
+| CRUD | `/api/schedules`（GET/POST）· `/api/schedules/{id}`（PUT/DELETE）· `/api/schedules/{id}/run` | 定时规则，仅独立模式 |
 
 `platform` ∈ `zhihu` / `weibo` / `tieba`。返回统一为
 `{platform, items[], comments[], profile?, errors[]}`。

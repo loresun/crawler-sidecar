@@ -230,6 +230,24 @@ _DDL_SQLITE = (
         PRIMARY KEY (platform, account_id)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS crawler_schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        cron TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'search',
+        platforms TEXT NOT NULL,
+        targets TEXT NOT NULL,
+        limit_n INTEGER NOT NULL DEFAULT 20,
+        with_comments INTEGER NOT NULL DEFAULT 1,
+        comment_limit INTEGER NOT NULL DEFAULT 20,
+        last_run_at TIMESTAMP,
+        last_status TEXT,
+        last_saved INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS idx_doc_platform ON crawler_documents(platform, id DESC)",
     "CREATE INDEX IF NOT EXISTS idx_cmt_doc ON crawler_comments(doc_id)",
     "CREATE INDEX IF NOT EXISTS idx_cmt_item ON crawler_comments(platform, item_key)",
@@ -291,6 +309,24 @@ _DDL_MYSQL = (
         last_synced_at TIMESTAMP NULL DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (platform, account_id)
+    ) DEFAULT CHARSET=utf8mb4
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS crawler_schedules (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(128) NOT NULL,
+        enabled TINYINT NOT NULL DEFAULT 1,
+        cron VARCHAR(64) NOT NULL,
+        mode VARCHAR(16) NOT NULL DEFAULT 'search',
+        platforms JSON NOT NULL,
+        targets JSON NOT NULL,
+        limit_n INT NOT NULL DEFAULT 20,
+        with_comments TINYINT NOT NULL DEFAULT 1,
+        comment_limit INT NOT NULL DEFAULT 20,
+        last_run_at TIMESTAMP NULL DEFAULT NULL,
+        last_status VARCHAR(255),
+        last_saved INT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) DEFAULT CHARSET=utf8mb4
     """,
 )
