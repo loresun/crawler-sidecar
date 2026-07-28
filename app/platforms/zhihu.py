@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from playwright.async_api import Page
 
-from app.browser import polite_sleep
+from app.browser import goto, polite_sleep
 from app.errors import CrawlerError, LoginExpiredError, RateLimitError
 from app.models import Author, Comment, CrawlResult, Item, ItemError, Profile
 from app.platforms.base import BasePlatform
@@ -154,7 +154,7 @@ class Zhihu(BasePlatform):
 
     async def _ensure_origin(self, page: Page) -> None:
         if "zhihu.com" not in (page.url or ""):
-            await page.goto("https://www.zhihu.com/", wait_until="domcontentloaded")
+            await goto(page, "https://www.zhihu.com/")
 
     async def check_login(self, page: Page) -> bool:
         await self._ensure_origin(page)

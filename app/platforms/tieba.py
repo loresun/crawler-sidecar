@@ -21,7 +21,7 @@ from urllib.parse import quote
 
 from playwright.async_api import Page
 
-from app.browser import polite_sleep
+from app.browser import goto, polite_sleep
 from app.errors import LoginExpiredError
 from app.models import Author, Comment, CrawlResult, Item, ItemError, Profile
 from app.platforms.base import BasePlatform
@@ -152,7 +152,7 @@ class Tieba(BasePlatform):
 
     async def _ensure_origin(self, page: Page) -> None:
         if "tieba.baidu.com" not in (page.url or ""):
-            await page.goto("https://tieba.baidu.com/", wait_until="domcontentloaded")
+            await goto(page, "https://tieba.baidu.com/")
 
     async def check_login(self, page: Page) -> bool:
         await self._ensure_origin(page)
@@ -214,8 +214,7 @@ class Tieba(BasePlatform):
                 continue
             await polite_sleep()
             try:
-                await page.goto(f"https://tieba.baidu.com/mo/q/m?kz={item.item_key}&pn=1",
-                                wait_until="domcontentloaded")
+                await goto(page, f"https://tieba.baidu.com/mo/q/m?kz={item.item_key}&pn=1")
                 floors = await page.evaluate(_EXTRACT_FLOORS, comment_limit)
                 # 第 1 层是楼主正文，不算评论
                 for idx, f in enumerate(floors[1:], start=1):
@@ -247,8 +246,7 @@ class Tieba(BasePlatform):
                 continue
             tid = m.group(1) or m.group(2)
             try:
-                await page.goto(f"https://tieba.baidu.com/mo/q/m?kz={tid}&pn=1",
-                                wait_until="domcontentloaded")
+                await goto(page, f"https://tieba.baidu.com/mo/q/m?kz={tid}&pn=1")
                 floors = await page.evaluate(_EXTRACT_FLOORS, 1)
                 first = floors[0] if floors else {}
                 title = (await page.title() or "").replace("-百度贴吧", "").strip()

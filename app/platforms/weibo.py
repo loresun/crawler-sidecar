@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from playwright.async_api import Page
 
-from app.browser import polite_sleep
+from app.browser import goto, polite_sleep
 from app.errors import LoginExpiredError, RateLimitError
 from app.models import Author, Comment, CrawlResult, Item, ItemError, Profile
 from app.platforms.base import BasePlatform
@@ -102,7 +102,7 @@ class Weibo(BasePlatform):
     name = "weibo"
 
     async def check_login(self, page: Page) -> bool:
-        await page.goto("https://m.weibo.cn/", wait_until="domcontentloaded")
+        await goto(page, "https://m.weibo.cn/")
         res = await _fetch_json(page, "/api/config")
         return bool(((res.get("body") or {}).get("data") or {}).get("login"))
 
@@ -110,7 +110,7 @@ class Weibo(BasePlatform):
                      with_comments: bool, comment_limit: int) -> CrawlResult:
         """搜索页是服务端渲染的 HTML，直接解析卡片。"""
         url = f"https://s.weibo.com/weibo?q={quote(keyword)}&page={page_no}"
-        await page.goto(url, wait_until="domcontentloaded")
+        await goto(page, url)      # 这页很重，实测偶发 30s 加载不完，goto 会重试
         await polite_sleep()
 
         raw = await page.evaluate("""(limit) => {
@@ -169,7 +169,7 @@ class Weibo(BasePlatform):
         """评论口在 weibo.com 域下，先导航过去再逐条 fetch。"""
         if not result.items:
             return
-        await page.goto("https://weibo.com/", wait_until="domcontentloaded")
+        await goto(page, "https://weibo.com/")
         for item in result.items:
             await polite_sleep()
             try:
@@ -205,7 +205,7 @@ class Weibo(BasePlatform):
     async def detail(self, page: Page, urls: List[str],
                      with_comments: bool, comment_limit: int) -> CrawlResult:
         """微博链接形如 weibo.com/{uid}/{mblogid}。"""
-        await page.goto("https://weibo.com/", wait_until="domcontentloaded")
+        await goto(page, "https://weibo.com/")
         result = CrawlResult(platform=self.name)
         for url in urls:
             await polite_sleep()
@@ -228,7 +228,7 @@ class Weibo(BasePlatform):
 
     async def creator(self, page: Page, user_id: str, limit: int,
                       with_comments: bool, comment_limit: int) -> CrawlResult:
-        await page.goto("https://weibo.com/", wait_until="domcontentloaded")
+        await goto(page, "https://weibo.com/")
         result = CrawlResult(platform=self.name)
 
         res = await _fetch_json(page, f"/ajax/profile/info?uid={user_id}")

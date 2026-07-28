@@ -78,6 +78,27 @@ async def polite_sleep() -> None:
     await asyncio.sleep(random.uniform(s.min_sleep, s.max_sleep))
 
 
+async def goto(page: Page, url: str, *, attempts: int = 2) -> None:
+    """带重试的导航。
+
+    实测微博搜索页偶发 30s 内加载不完（页面本身很重），单发失败就让整个采集
+    请求失败太脆。这里统一重试一次；仍失败才把异常抛给上层。
+    平台代码一律用这个，不要直接 page.goto。
+    """
+    last: Exception | None = None
+    for i in range(max(1, attempts)):
+        try:
+            await page.goto(url, wait_until="domcontentloaded")
+            return
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            log.warning("导航失败(%d/%d) %s: %s", i + 1, attempts, url[:70],
+                        str(exc)[:120])
+            if i + 1 < attempts:
+                await asyncio.sleep(2.0)
+    raise last  # type: ignore[misc]
+
+
 @contextlib.asynccontextmanager
 async def get_page() -> AsyncIterator[Page]:
     """在默认 context 里开一个新标签页，用完即关。并发受 semaphore 限制。"""
