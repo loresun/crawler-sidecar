@@ -3,6 +3,7 @@ x-zse-96 / x-zst-81 签名，裸 httpx 拿不到。
 """
 from __future__ import annotations
 
+import asyncio
 import html as html_mod
 import logging
 import re
@@ -13,7 +14,7 @@ from urllib.parse import quote
 from playwright.async_api import Page
 
 from app.browser import polite_sleep
-from app.errors import LoginExpiredError, RateLimitError
+from app.errors import CrawlerError, LoginExpiredError, RateLimitError
 from app.models import Author, Comment, CrawlResult, Item, ItemError, Profile
 from app.platforms.base import BasePlatform
 
@@ -120,13 +121,32 @@ _FETCH_JSON = """async ([url]) => {
 
 
 async def _fetch(page: Page, url: str) -> Dict[str, Any]:
+    """取 JSON。
+
+    ⚠️ 知乎的 401 **不能直接当登录过期**：实测冷启动后第一发常返 401，
+    紧接着重试就 200。直接判定会触发 8305 侧的飞书告警，害人白跑一趟去重登。
+    所以 401/403 时先重试一次，仍失败再用 /api/v4/me 确认账号是否真的掉了，
+    只有 me 也不认才抛 LoginExpiredError。
+    """
     res = await page.evaluate(_FETCH_JSON, [url])
     status = res.get("status")
-    if status in (401, 403):
-        raise LoginExpiredError(f"知乎返回 {status}，登录态可能已失效")
     if status == 429:
         raise RateLimitError("知乎返回 429，触发限流")
-    return res
+    if status not in (401, 403):
+        return res
+
+    await asyncio.sleep(1.5)
+    res = await page.evaluate(_FETCH_JSON, [url])
+    status = res.get("status")
+    if status not in (401, 403):
+        log.info("知乎 %s 首发 401/403，重试后恢复", url[:60])
+        return res
+
+    me = await page.evaluate(_FETCH_JSON, ["/api/v4/me"])
+    if (me.get("body") or {}).get("id"):
+        # 账号还在，是这个接口自己的问题，别误报登录过期
+        raise CrawlerError(f"知乎 {url[:60]} 持续返回 {status}（账号仍有效）")
+    raise LoginExpiredError(f"知乎返回 {status}，且 /api/v4/me 也不认，登录态已失效")
 
 
 class Zhihu(BasePlatform):
