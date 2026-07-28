@@ -44,6 +44,21 @@ def _plain(text: Any) -> str:
     return _TAGS.sub("", text).strip()
 
 
+_PORTRAIT_RE = re.compile(r"(tb\.\d+\.[0-9a-zA-Z]+\.[0-9a-zA-Z_\-]+)")
+
+
+def extract_portrait_id(portrait: Any) -> Optional[str]:
+    """从 portrait 字段里抠出 ``tb.1.xxx.yyy`` 这段。
+
+    实测搜索结果里的 ``user.portrait`` 是**完整头像 URL**（还带 ?t= 时间戳），
+    而 creator 模式要的 account_id 只是其中那一段。
+    """
+    if not isinstance(portrait, str) or not portrait:
+        return None
+    m = _PORTRAIT_RE.search(portrait)
+    return m.group(1) if m else None
+
+
 def thread_to_item(t: Dict[str, Any]) -> Item:
     """搜索结果里的一个主题帖 -> Item。列表项无正文时用标题兜底。"""
     tid = str(t.get("tid") or t.get("thread_id") or "")
@@ -60,9 +75,12 @@ def thread_to_item(t: Dict[str, Any]) -> Item:
         url=f"https://tieba.baidu.com/p/{tid}" if tid else "",
         title=title,
         content=content,
-        author=Author(name=user.get("show_nickname") or user.get("name_show")
-                      or user.get("name"),
-                      id=str(user.get("id")) if user.get("id") else None),
+        # 实测 user 里的主键叫 user_id（不是 id），portrait 是完整 URL，
+        # 其中的 tb.1.xxx.yyy 段才是 creator 模式要用的 account_id
+        author=Author(name=user.get("show_nickname") or user.get("user_name")
+                      or user.get("name_show") or user.get("name"),
+                      id=extract_portrait_id(user.get("portrait"))
+                      or (str(user.get("user_id")) if user.get("user_id") else None)),
         published_at=_ts_to_iso(t.get("create_time") or t.get("time")),
         stats=stats,
     )

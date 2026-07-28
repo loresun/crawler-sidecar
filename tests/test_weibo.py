@@ -1,4 +1,23 @@
-from app.platforms.weibo import mblog_to_item, normalize_weibo_url, parse_weibo_time
+from app.platforms.weibo import (mblog_to_item, normalize_weibo_url,
+                                 parse_weibo_time, profile_from_user)
+
+
+def test_profile_from_user_maps_all_counts():
+    p = profile_from_user({"id": 1648598667, "screen_name": "星腾",
+                           "description": "简介", "followers_count": 420,
+                           "friends_count": 2527, "statuses_count": 2211,
+                           "verified": False, "avatar_hd": "https://img/x.jpg"})
+    assert p.platform == "weibo" and p.account_id == "1648598667"
+    assert p.nickname == "星腾" and p.follower_count == 420
+    assert p.following_count == 2527 and p.post_count == 2211
+    assert p.verified is False
+    assert p.profile_url == "https://weibo.com/u/1648598667"
+
+
+def test_profile_from_user_tolerates_empty():
+    p = profile_from_user({})
+    assert p.account_id == "" and p.profile_url is None
+    assert p.follower_count is None
 
 
 def test_normalize_weibo_url_strips_refer_flag():
