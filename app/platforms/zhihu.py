@@ -150,6 +150,47 @@ async def _fetch(page: Page, url: str) -> Dict[str, Any]:
     raise LoginExpiredError(f"知乎返回 {status}，且 /api/v4/me 也不认，登录态已失效")
 
 
+def card_href_to_item_key(href: str) -> Optional[tuple]:
+    """搜索页卡片的 href -> (item_key, 绝对 URL)。认不出返回 None。
+
+    实测两种形态：``//zhuanlan.zhihu.com/p/675509396``（文章，注意是协议相对）
+    与 ``/question/642650878/answer/2035642655955269537``（回答）。
+    """
+    if not href:
+        return None
+    if href.startswith("//"):
+        href = "https:" + href
+    m = re.search(r"/question/(\d+)/answer/(\d+)", href)
+    if m:
+        return (f"answer_{m.group(2)}",
+                f"https://www.zhihu.com/question/{m.group(1)}/answer/{m.group(2)}")
+    m = re.search(r"zhuanlan\.zhihu\.com/p/(\d+)", href)
+    if m:
+        return f"article_{m.group(1)}", f"https://zhuanlan.zhihu.com/p/{m.group(1)}"
+    m = re.search(r"/answer/(\d+)", href)
+    if m:
+        return f"answer_{m.group(1)}", f"https://www.zhihu.com/answer/{m.group(1)}"
+    return None
+
+
+_EXTRACT_CARDS = """(limit) => {
+    const out = [];
+    for (const c of document.querySelectorAll('.SearchResult-Card')) {
+        if (out.length >= limit) break;
+        const t = c.querySelector('h2, .ContentItem-title');
+        const a = c.querySelector('h2 a, .ContentItem-title a, a[href*="/answer/"], a[href*="zhuanlan"]');
+        if (!a) continue;
+        const title = t ? t.innerText.trim() : '';
+        // 摘要：整卡文本去掉标题。比猜 .RichText/.Highlight 这些类名抗改版。
+        let body = (c.innerText || '').trim();
+        if (title && body.startsWith(title)) body = body.slice(title.length).trim();
+        body = body.replace(/\n?阅读全文.*$/s, '').trim();
+        out.push({title, href: a.getAttribute('href'), body: body.slice(0, 4000)});
+    }
+    return out;
+}"""
+
+
 class Zhihu(BasePlatform):
     name = "zhihu"
 
@@ -182,7 +223,17 @@ class Zhihu(BasePlatform):
         while len(result.items) < limit and empty_pages < 2:
             url = (f"/api/v4/search_v3?t=general&q={quote(keyword)}"
                    f"&correction=1&offset={offset}&limit={_PAGE_SIZE}")
-            res = await _fetch(page, url)
+            try:
+                res = await _fetch(page, url)
+            except CrawlerError as exc:
+                # search_v3 被风控（403 但账号仍有效）。别让整次采集失败 ——
+                # 搜索页面本身是知乎自己的 JS 带签名请求渲染出来的，
+                # 退到读它的 DOM 还能拿到结果，只是没有正文全文。
+                if result.items:
+                    break                    # 已经收了一些，就用这些
+                log.warning("知乎 API 被拦(%s)，退到搜索页 DOM", str(exc)[:80])
+                return await self._search_via_page(page, keyword, limit,
+                                                   with_comments, comment_limit)
             raw = (res.get("body") or {}).get("data") or []
             if not raw:
                 break
@@ -204,6 +255,46 @@ class Zhihu(BasePlatform):
             result.errors.append(ItemError(
                 url=None,
                 error=f"未解析到可入库内容，返回类型={sorted(seen_types) or '空'}"))
+        if with_comments and comment_limit:
+            await self._attach_comments(page, result, comment_limit)
+        return result
+
+    async def _search_via_page(self, page: Page, keyword: str, limit: int,
+                               with_comments: bool, comment_limit: int) -> CrawlResult:
+        """API 被风控时的退路：读搜索页渲染好的卡片。
+
+        代价说清楚：卡片里只有摘要没有正文全文，也没有点赞/评论数 ——
+        比整次采集失败强，但不如走 API。评论仍照常抓（那是另一个接口）。
+        """
+        result = CrawlResult(platform=self.name)
+        await goto(page, f"https://www.zhihu.com/search?type=content&q={quote(keyword)}")
+        await page.wait_for_timeout(3000)     # 卡片是前端渲染的，等一下
+        cards = await page.evaluate(_EXTRACT_CARDS, limit)
+
+        for c in cards:
+            parsed = card_href_to_item_key(c.get("href") or "")
+            if not parsed:
+                continue
+            item_key, url = parsed
+            result.items.append(Item(
+                item_key=item_key,
+                url=url,
+                title=c.get("title") or "",
+                content=c.get("body") or c.get("title") or "",
+                author=Author(),              # 卡片上作者位置不稳定，不硬猜
+                published_at=None,
+                stats={},
+            ))
+
+        if not result.items:
+            result.errors.append(ItemError(
+                url=None, error="API 被风控且搜索页也没解析到卡片"))
+        else:
+            result.errors.append(ItemError(
+                url=None,
+                error=f"知乎 API 被风控，已退到搜索页 DOM，取回 {len(result.items)} 条"
+                      f"（只有摘要，无正文全文）"))
+
         if with_comments and comment_limit:
             await self._attach_comments(page, result, comment_limit)
         return result

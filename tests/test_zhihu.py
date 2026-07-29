@@ -97,3 +97,31 @@ def test_profile_from_member_has_no_following_count():
     assert p.verified is None
     assert p.extra == {"voteup_count": 397, "articles_count": 0}
     assert p.profile_url == "https://www.zhihu.com/people/tok"
+
+
+def test_card_href_answer_full_form():
+    """搜索页卡片 href：完整的 /question/x/answer/y。"""
+    from app.platforms.zhihu import card_href_to_item_key
+    assert card_href_to_item_key("/question/642650878/answer/2035642655955269537") == (
+        "answer_2035642655955269537",
+        "https://www.zhihu.com/question/642650878/answer/2035642655955269537")
+
+
+def test_card_href_article_protocol_relative():
+    """文章链接是协议相对的 //zhuanlan.zhihu.com/p/xxx，别当成路径。"""
+    from app.platforms.zhihu import card_href_to_item_key
+    assert card_href_to_item_key("//zhuanlan.zhihu.com/p/675509396") == (
+        "article_675509396", "https://zhuanlan.zhihu.com/p/675509396")
+
+
+def test_card_href_bare_answer():
+    from app.platforms.zhihu import card_href_to_item_key
+    assert card_href_to_item_key("/answer/123") == (
+        "answer_123", "https://www.zhihu.com/answer/123")
+
+
+def test_card_href_unrecognized_returns_none():
+    from app.platforms.zhihu import card_href_to_item_key
+    assert card_href_to_item_key("") is None
+    assert card_href_to_item_key("/people/someone") is None
+    assert card_href_to_item_key("https://example.com/x") is None
