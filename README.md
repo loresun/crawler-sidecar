@@ -2,6 +2,8 @@
 
 知乎 / 微博 / 贴吧 的采集器。接管本机已登录的 Chrome，不用扫码、不用维护 cookie。
 
+> 跑起来后打开 <http://127.0.0.1:8313/manual> 有完整使用手册（前置条件 / 三种采法 / 各平台账号 ID / 排障 / 平台限制）。
+
 ## 两种运行形态
 
 | | 边车模式（默认） | 独立模式 |
@@ -64,6 +66,7 @@ playwright driver 与 CDP 连接是模块级单例并按需重连（每请求起
 | POST | `/crawl/{platform}/creator` | 账号追更，额外返回 `profile` |
 | GET | `/healthz` | 浏览器连通性 + 各平台登录态 |
 | GET | `/` | 自带界面（仅独立模式有数据） |
+| GET | `/manual` | 使用手册（随项目分发，不用另找文档） |
 | GET | `/api/stats` · `/api/documents` · `/api/documents/{id}` · `/api/accounts` | 独立模式的数据接口；边车模式下返回 409 |
 | CRUD | `/api/schedules`（GET/POST）· `/api/schedules/{id}`（PUT/DELETE）· `/api/schedules/{id}/run` | 定时规则，仅独立模式 |
 

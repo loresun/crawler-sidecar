@@ -196,11 +196,19 @@ async def api_schedule_run(sid: int) -> Dict[str, Any]:
         raise HTTPException(404, str(exc)) from exc
 
 
+_WEBUI_DIR = Path(__file__).resolve().parent / "webui"
+
+
 @router.get("/", response_class=HTMLResponse)
 async def webui() -> str:
     """自带界面。零外部依赖的单文件页面，随项目一起分发。"""
-    path = Path(__file__).resolve().parent / "webui" / "index.html"
-    return path.read_text(encoding="utf-8")
+    return (_WEBUI_DIR / "index.html").read_text(encoding="utf-8")
+
+
+@router.get("/manual", response_class=HTMLResponse)
+async def manual() -> str:
+    """使用手册。跟着项目走，拿到代码的人不用另找文档。"""
+    return (_WEBUI_DIR / "manual.html").read_text(encoding="utf-8")
 
 
 @router.get("/healthz")

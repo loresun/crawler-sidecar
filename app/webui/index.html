@@ -85,6 +85,7 @@ code{background:var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
       <span class="stat">正文 <b id="s-docs">0</b></span>
       <span class="stat">评论 <b id="s-cmts">0</b></span>
       <span class="stat">账号 <b id="s-accs">0</b></span>
+      <a class="ghost" href="/manual" style="text-decoration:none;display:inline-block">使用手册</a>
       <button class="ghost" id="btn-health">自检</button>
     </div>
   </div>
@@ -355,7 +356,8 @@ async function loadItems(offset) {
     const d = await api('/api/documents?' + q);
     S.total = d.total;
     if (!d.items.length) {
-      box.innerHTML = '<div class="empty">还没有内容。去「发起采集」跑一次。</div>';
+      box.innerHTML = '<div class="empty">还没有内容。去「发起采集」跑一次，'
+                    + '或先看 <a href="/manual">使用手册</a>。</div>';
       $('#pager').style.display = 'none';
       return;
     }

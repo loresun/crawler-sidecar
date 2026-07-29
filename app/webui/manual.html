@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>使用手册 · 社区采集器</title>
+<!-- 与主界面同样零外部依赖：样式内联，整个项目拷走就能看 -->
+<style>
+:root{
+  --bg:#f7f8fa; --card:#fff; --line:#e5e7eb; --text:#111827; --muted:#6b7280;
+  --brand:#4f46e5; --brand-bg:#eef2ff; --ok:#059669; --ok-bg:#ecfdf5;
+  --bad:#dc2626; --bad-bg:#fef2f2; --warn:#b45309; --warn-bg:#fffbeb;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0f1115; --card:#171a21; --line:#282d38; --text:#e5e7eb; --muted:#9ca3af;
+         --brand:#818cf8; --brand-bg:#1e1b4b; --ok:#34d399; --ok-bg:#052e23;
+         --bad:#f87171; --bad-bg:#3f1414; --warn:#fbbf24; --warn-bg:#2a2010; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.75 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:18px;margin:36px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:15px;margin:20px 0 6px}
+p,li{color:var(--text)}
+.sub{color:var(--muted);font-size:14px;margin:0 0 8px}
+code{background:var(--line);padding:1px 6px;border-radius:4px;font-size:13px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;
+  padding:12px 14px;overflow-x:auto;font-size:13px;line-height:1.6;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre code{background:none;padding:0}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--card);font-weight:600;white-space:nowrap}
+.note{border-radius:8px;padding:12px 14px;margin:14px 0;font-size:14px;
+  border:1px solid var(--line);background:var(--card)}
+.note.warn{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}
+.note.bad{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}
+.note.ok{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
+.note b{color:inherit}
+a{color:var(--brand)}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px}
+.toc ol{margin:6px 0 0;padding-left:20px}
+.toc a{text-decoration:none}
+.back{display:inline-block;margin-bottom:14px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">← 回到采集器</a>
+  <h1>社区采集器 · 使用手册</h1>
+  <p class="sub">知乎 / 微博 / 贴吧。接管你已经登录的 Chrome 来采集，不扫码、不管理 cookie。</p>
+
+  <div class="toc">
+    <strong>目录</strong>
+    <ol>
+      <li><a href="#start">先跑起来</a>（含最容易卡住的一步）</li>
+      <li><a href="#modes">两种运行形态</a></li>
+      <li><a href="#db">数据存哪：SQLite 还是 MySQL</a></li>
+      <li><a href="#collect">三种采法</a></li>
+      <li><a href="#cron">定时采集</a></li>
+      <li><a href="#limits">各平台的已知限制</a></li>
+      <li><a href="#trouble">排障</a></li>
+      <li><a href="#api">接口清单</a></li>
+      <li><a href="#license">出处与许可</a></li>
+    </ol>
+  </div>
+
+  <h2 id="start">1. 先跑起来</h2>
+
+  <div class="note warn">
+    <b>唯一的前置条件，也是唯一会卡住人的地方：</b>本机要有一个开着远程调试端口、
+    并且<b>已经登录了知乎/微博/贴吧</b>的 Chrome。整套设计就建立在「借用你已经登录好的
+    浏览器」上——所以不用扫码、不用维护 cookie 文件，但没有它就什么都采不了。
+  </div>
+
+  <h3>启动 Chrome（带调试端口）</h3>
+  <p>先<b>完全退出</b> Chrome，再用下面的命令启动。用一个独立的 profile 目录，
+     不会影响你日常那个浏览器的数据：</p>
+<pre><code># macOS
+/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome \
+  --remote-debugging-port=9222 \
+  --user-data-dir="$HOME/chrome-crawler"
+
+# Windows
+"C:\Program Files\Google\Chrome\Application\chrome.exe" ^
+  --remote-debugging-port=9222 --user-data-dir="%USERPROFILE%\chrome-crawler"
+
+# Linux
+google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/chrome-crawler"</code></pre>
+  <p>在这个浏览器里<b>各登录一次</b> zhihu.com / weibo.com / tieba.baidu.com。
+     登录态会留在 <code>--user-data-dir</code> 指定的目录里，下次启动还在。</p>
+
+  <p>确认端口通了：</p>
+<pre><code>curl http://127.0.0.1:9222/json/version</code></pre>
+
+  <h3>启动采集器</h3>
+<pre><code>python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+CRAWLER_STANDALONE=1 CRAWLER_SQLITE_PATH=./data/crawler.db .venv/bin/python run.py
+# 打开 http://127.0.0.1:8313/</code></pre>
+
+  <div class="note ok">
+    <b>不需要 <code>playwright install</code>。</b>虽然依赖里有 playwright，但我们是
+    接管你现成的 Chrome，不用它自带的浏览器内核——省掉几百 MB 下载和最容易失败的
+    那一步安装。数据库也不用手动建，首次运行自动建表。
+  </div>
+
+  <p>打开页面后先看两处：页头右上角的<b>「自检」</b>按钮（点一下会查浏览器连通性），
+     以及三张平台卡上的<b>「已登录 / 未登录」</b>。三个都绿了就可以开始采。</p>
+
+  <h2 id="modes">2. 两种运行形态</h2>
+  <p>由 <code>CRAWLER_STANDALONE</code> 决定。如果你是单独拿到这个项目，用<b>独立模式</b>。</p>
+  <table>
+    <tr><th></th><th>边车模式（默认 <code>0</code>）</th><th>独立模式（<code>1</code>）</th></tr>
+    <tr><td>抓取</td><td>✅</td><td>✅</td></tr>
+    <tr><td>存储</td><td>❌ 只返回数据，由外部系统入库</td><td>✅ 存进自己的库</td></tr>
+    <tr><td>本页界面</td><td>❌ 没有数据可展示</td><td>✅ 内容 / 账号 / 定时都能用</td></tr>
+    <tr><td>定时采集</td><td>❌ 由外部系统调度</td><td>✅ 自带，界面上增删改</td></tr>
+    <tr><td>依赖</td><td>需要外部系统接收</td><td><b>无，可整体分发</b></td></tr>
+  </table>
+  <p class="sub">边车模式下访问 <code>/api/stats</code> 等数据接口会返回 409 并提示你开独立模式，
+     这是刻意的——避免让人以为数据丢了。</p>
+
+  <h2 id="db">3. 数据存哪</h2>
+  <p>由 <code>CRAWLER_DB_BACKEND</code> 决定，默认 <code>sqlite</code>。页头有个标签会显示当前落在哪个库。</p>
+
+  <h3>SQLite（默认，推荐）</h3>
+<pre><code>CRAWLER_STANDALONE=1 CRAWLER_SQLITE_PATH=./data/crawler.db python run.py</code></pre>
+  <p>零依赖，一个文件装下所有数据，拷走即迁移。</p>
+
+  <h3>MySQL（已经有实例时）</h3>
+<pre><code>pip install pymysql          # 可选依赖，只有用 MySQL 才需要
+
+CRAWLER_STANDALONE=1 CRAWLER_DB_BACKEND=mysql \
+  CRAWLER_MYSQL_HOST=127.0.0.1 CRAWLER_MYSQL_PORT=3306 \
+  CRAWLER_MYSQL_USER=xxx CRAWLER_MYSQL_PASSWORD=xxx \
+  CRAWLER_MYSQL_DB=crawler python run.py</code></pre>
+
+  <div class="note">
+    表名统一带 <code>crawler_</code> 前缀（<code>crawler_documents</code> /
+    <code>crawler_comments</code> / <code>crawler_accounts</code> /
+    <code>crawler_schedules</code>）——所以即使你把它指向一个<b>已有业务库</b>，
+    也不会跟人家的 <code>documents</code> 之类撞车。
+  </div>
+
+  <h2 id="collect">4. 三种采法</h2>
+  <p>都在「发起采集」页，选平台、填内容、点开始。</p>
+
+  <table>
+    <tr><th>模式</th><th>填什么</th><th>拿到什么</th></tr>
+    <tr><td><b>关键词</b></td><td>搜索词</td><td>该平台的搜索结果，翻页收够条数为止</td></tr>
+    <tr><td><b>链接</b></td><td>内容链接，多条换行或逗号分隔</td><td>指定内容的正文</td></tr>
+    <tr><td><b>按账号</b></td><td>账号 ID（各平台不同，见下表）</td><td>该账号的作品 + 资料卡</td></tr>
+  </table>
+
+  <h3>各平台的「账号 ID」长什么样</h3>
+  <p>这是按账号采集时最容易填错的地方——三个平台的标识完全不同：</p>
+  <table>
+    <tr><th>平台</th><th>要填的</th><th>去哪找</th></tr>
+    <tr><td>微博</td><td>数字 uid</td><td>主页 URL <code>weibo.com/u/<b>1648598667</b></code> 里那串数字</td></tr>
+    <tr><td>知乎</td><td><code>url_token</code></td><td>主页 URL <code>zhihu.com/people/<b>sun-jian-wei</b></code> 里 <code>/people/</code> 后那串</td></tr>
+    <tr><td>贴吧</td><td><code>portrait</code></td><td>个人主页 URL 的 <code>?id=</code> 参数，形如 <code>tb.1.5e4db8d5.5gaYwcs1v9li7T2ZKYmtDg</code></td></tr>
+  </table>
+
+  <h3>评论</h3>
+  <p>勾上「采评论」会连评论一起抓，存成两层树（顶级评论 + 子回复）。
+     评论量通常是正文的几十倍，不需要就关掉，能明显加快。</p>
+
+  <h2 id="cron">5. 定时采集</h2>
+  <p>「定时」页 → 新建规则。规则存在库里，改完<b>立即生效，不用重启</b>。</p>
+  <ul>
+    <li><b>cron</b>：标准 5 段（分 时 日 月 周）。<code>0 9 * * *</code> = 每天 9 点；
+        <code>30 8 * * 1-5</code> = 工作日 8:30。填错会当场告诉你错在哪，不会静默不排期。</li>
+    <li><b>模式</b>：关键词 / 按账号，对应上面的采法。</li>
+    <li><b>平台</b>可多选，<b>关键词/账号</b>可多填 —— 会按「平台 × 目标」逐个跑，
+        一个失败不影响其余。</li>
+    <li>规则卡上能看到<b>下次排期</b>和<b>上次执行结果</b>；「立即跑」不等 cron 直接跑一次。</li>
+  </ul>
+
+  <div class="note warn">
+    定时任务运行时，那个带调试端口的 Chrome <b>必须开着</b>。它是采集的执行环境，
+    关了任务就会失败（规则卡上会显示失败原因）。
+  </div>
+
+  <h2 id="limits">6. 各平台的已知限制</h2>
+  <p>这些是平台自身的限制，不是实现缺陷，写在这里免得你以为哪里坏了：</p>
+
+  <h3>贴吧：评论只能采到前几条</h3>
+  <p>贴吧网页版只渲染前几条回复，页面上明写着「打开贴吧App，查看全部 N 条评论」。
+     所以一个几十条回复的帖子，这里可能只拿到 5～10 条。</p>
+
+  <h3>知乎：请求密集时会限流</h3>
+  <p>知乎的搜索接口在短时间大量请求后会返回 403（账号本身没掉线）。遇到时会
+     <b>自动退到读搜索页面</b>继续采，只是那样只有摘要、没有正文全文，返回里会明确说明。
+     等几分钟通常自行恢复。想大批量采建议错开时段、或降低单次条数。</p>
+
+  <h3>微博：搜索最多约 400 条</h3>
+  <p>微博搜索本身最多翻到第 50 页，本程序单次最多翻 20 页（约 400 条）。
+     要更多请分批、换关键词。</p>
+
+  <h2 id="trouble">7. 排障</h2>
+  <table>
+    <tr><th>现象</th><th>原因与解法</th></tr>
+    <tr>
+      <td>页头显示<b>采集器异常</b>，或提示连不上 CDP</td>
+      <td>那个带 <code>--remote-debugging-port=9222</code> 的 Chrome 没开、或被关了。
+          先 <code>curl http://127.0.0.1:9222/json/version</code> 确认；没响应就按第 1 节重新启动它。</td>
+    </tr>
+    <tr>
+      <td>某平台显示<b>未登录</b></td>
+      <td>在那个 Chrome 里重新登录该平台即可，<b>不用重启本程序</b>，回来点「自检」刷新状态。</td>
+    </tr>
+    <tr>
+      <td>采集返回 <b>0 条</b>但不报错</td>
+      <td>多半是该平台改版导致选择器失效。返回里的错误提示会说明是「没解析到卡片」
+          还是「被风控拦了」，按提示区分。</td>
+    </tr>
+    <tr>
+      <td>内容页看不到刚采的东西</td>
+      <td>检查内容页左上角的<b>平台筛选</b>是不是停在别的平台上。</td>
+    </tr>
+    <tr>
+      <td>接口返回 <b>409</b>，提示「当前是边车模式」</td>
+      <td>没开独立模式。加 <code>CRAWLER_STANDALONE=1</code> 重启。</td>
+    </tr>
+    <tr>
+      <td>MySQL 模式报缺 <b>pymysql</b></td>
+      <td><code>pip install pymysql</code>。它是可选依赖，只有用 MySQL 才需要。</td>
+    </tr>
+    <tr>
+      <td>启动后第一次采集特别慢或超时</td>
+      <td>接管浏览器时要枚举它所有标签页，标签开得多就慢。已内置重试；
+          实在慢就把那个采集用的 Chrome 关掉些无关标签。</td>
+    </tr>
+  </table>
+
+  <h2 id="api">8. 接口清单</h2>
+  <p>界面能做的事都有对应接口，方便脚本化调用。</p>
+  <table>
+    <tr><th>方法</th><th>路径</th><th>说明</th></tr>
+    <tr><td>POST</td><td><code>/crawl/{platform}/search</code></td><td>关键词采集</td></tr>
+    <tr><td>POST</td><td><code>/crawl/{platform}/detail</code></td><td>按链接采集</td></tr>
+    <tr><td>POST</td><td><code>/crawl/{platform}/creator</code></td><td>按账号采集，额外返回资料卡</td></tr>
+    <tr><td>GET</td><td><code>/healthz</code></td><td>浏览器连通性 + 各平台登录态</td></tr>
+    <tr><td>GET</td><td><code>/api/stats</code></td><td>库内统计</td></tr>
+    <tr><td>GET</td><td><code>/api/documents</code> · <code>/api/documents/{id}</code></td><td>内容列表 / 详情（含评论树）</td></tr>
+    <tr><td>GET</td><td><code>/api/accounts</code></td><td>已记录的账号资料卡</td></tr>
+    <tr><td>GET/POST</td><td><code>/api/schedules</code></td><td>定时规则：列表 / 新建</td></tr>
+    <tr><td>PUT/DELETE</td><td><code>/api/schedules/{id}</code></td><td>定时规则：修改 / 删除</td></tr>
+    <tr><td>POST</td><td><code>/api/schedules/{id}/run</code></td><td>立即跑一次</td></tr>
+  </table>
+  <p class="sub"><code>platform</code> ∈ <code>zhihu</code> / <code>weibo</code> / <code>tieba</code>。
+     <code>/api/*</code> 系列仅独立模式可用。</p>
+
+  <h3>全部环境变量</h3>
+  <table>
+    <tr><th>变量</th><th>默认</th><th>说明</th></tr>
+    <tr><td><code>CRAWLER_STANDALONE</code></td><td><code>0</code></td><td>设 <code>1</code> 开独立模式</td></tr>
+    <tr><td><code>CRAWLER_DB_BACKEND</code></td><td><code>sqlite</code></td><td>或 <code>mysql</code></td></tr>
+    <tr><td><code>CRAWLER_SQLITE_PATH</code></td><td><code>./data/crawler.db</code></td><td>SQLite 文件位置</td></tr>
+    <tr><td><code>CRAWLER_MYSQL_*</code></td><td>—</td><td><code>HOST/PORT/USER/PASSWORD/DB/CHARSET</code></td></tr>
+    <tr><td><code>CRAWLER_SIDECAR_PORT</code></td><td><code>8313</code></td><td>本服务端口</td></tr>
+    <tr><td><code>CRAWLER_CDP_URL</code></td><td><code>http://127.0.0.1:9222</code></td><td>要接管的 Chrome</td></tr>
+    <tr><td><code>CRAWLER_MAX_CONCURRENCY</code></td><td><code>2</code></td><td>同时开几个标签页采</td></tr>
+    <tr><td><code>CRAWLER_MIN_SLEEP</code> / <code>MAX_SLEEP</code></td><td><code>0.8</code> / <code>2.5</code></td><td>请求之间的随机间隔（秒），调大更稳、更慢</td></tr>
+  </table>
+
+  <h2 id="license">9. 出处与许可</h2>
+  <p>各平台接口与「关键词 / 链接 / 账号」三种采法的思路，参考了开源项目
+     <a href="https://github.com/NanmiCoder/MediaCrawler" target="_blank" rel="noopener">MediaCrawler</a>。
+     该项目使用 <b>Non-Commercial Learning License 1.1</b>（禁止商业用途、禁止大规模爬取）。
+     本程序为自建知识库自用，<b>未复制其代码</b>，仅借鉴接口思路。</p>
+  <div class="note bad">
+    请自行确认你的使用场景符合各平台的服务条款与相关法规。采集频率请保持克制——
+    默认的请求间隔是有意留的，不建议调到 0。
+  </div>
+
+  <p style="margin-top:36px"><a class="back" href="/">← 回到采集器</a></p>
+</div>
+</body>
+</html>
