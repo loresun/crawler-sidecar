@@ -21,6 +21,9 @@ log = logging.getLogger("crawler_sidecar.weibo")
 
 _WEIBO_TIME_FMT = "%a %b %d %H:%M:%S %z %Y"
 
+# 微博搜索最多翻到第 50 页；这里给单次请求兜个上限，别无限翻
+_MAX_SEARCH_PAGES = 20
+
 
 def normalize_weibo_url(url: str) -> str:
     """剥掉查询参数。
@@ -108,57 +111,78 @@ class Weibo(BasePlatform):
 
     async def search(self, page: Page, keyword: str, limit: int, page_no: int,
                      with_comments: bool, comment_limit: int) -> CrawlResult:
-        """搜索页是服务端渲染的 HTML，直接解析卡片。"""
-        url = f"https://s.weibo.com/weibo?q={quote(keyword)}&page={page_no}"
-        await goto(page, url)      # 这页很重，实测偶发 30s 加载不完，goto 会重试
-        await polite_sleep()
+        """搜索页是服务端渲染的 HTML，直接解析卡片。
 
-        raw = await page.evaluate("""(limit) => {
-            const out = [];
-            const cards = document.querySelectorAll(
-                'div.card-wrap[action-type="feed_list_item"]');
-            for (const c of cards) {
-                if (out.length >= limit) break;
-                const mid = c.getAttribute('mid');
-                const txtEl = c.querySelector('p.txt[node-type="feed_list_content_full"]')
-                           || c.querySelector('p.txt');
-                const nameEl = c.querySelector('a.name');
-                const timeEl = c.querySelector('div.from a');
-                if (!mid || !txtEl) continue;
-                out.push({
-                    mid,
-                    text: txtEl.innerText.trim(),
-                    author_name: nameEl ? nameEl.innerText.trim() : null,
-                    author_href: nameEl ? nameEl.getAttribute('href') : null,
-                    url: timeEl ? timeEl.getAttribute('href') : null,
-                });
-            }
-            return out;
-        }""", limit)
-
+        ⚠️ 一页只有约 20 条，所以 limit 超过一页时必须继续翻页 —— 早先只读
+        page_no 那一页，要 100 条也只给 20 条，还不报错，属于静默少给。
+        微博搜索最多到第 50 页，翻到没有新卡片就停。
+        """
         result = CrawlResult(platform=self.name)
-        for row in raw:
-            href = row.get("url") or ""
-            if href.startswith("//"):
-                href = "https:" + href
-            ahref = row.get("author_href") or ""
-            uid = ""
-            m = re.search(r"/(?:u/)?(\d{5,})", ahref)
-            if m:
-                uid = m.group(1)
-            result.items.append(Item(
-                item_key=str(row["mid"]),
-                url=normalize_weibo_url(href),
-                title=(row.get("text") or "")[:60],
-                content=row.get("text") or "",
-                author=Author(name=row.get("author_name"), id=uid or None),
-                published_at=None,   # 搜索卡片只有「今天16:40」这种相对时间，不硬解
-                stats={},
-            ))
+        seen: set = set()
+        pn = page_no
+        last_url = ""
+
+        while len(result.items) < limit and pn < page_no + _MAX_SEARCH_PAGES:
+            last_url = f"https://s.weibo.com/weibo?q={quote(keyword)}&page={pn}"
+            await goto(page, last_url)   # 这页很重，实测偶发 30s 加载不完，goto 会重试
+            await polite_sleep()
+
+            raw = await page.evaluate("""() => {
+                const out = [];
+                const cards = document.querySelectorAll(
+                    'div.card-wrap[action-type="feed_list_item"]');
+                for (const c of cards) {
+                    const mid = c.getAttribute('mid');
+                    const txtEl = c.querySelector('p.txt[node-type="feed_list_content_full"]')
+                               || c.querySelector('p.txt');
+                    const nameEl = c.querySelector('a.name');
+                    const timeEl = c.querySelector('div.from a');
+                    if (!mid || !txtEl) continue;
+                    out.push({
+                        mid,
+                        text: txtEl.innerText.trim(),
+                        author_name: nameEl ? nameEl.innerText.trim() : null,
+                        author_href: nameEl ? nameEl.getAttribute('href') : null,
+                        url: timeEl ? timeEl.getAttribute('href') : null,
+                    });
+                }
+                return out;
+            }""")
+            if not raw:
+                break                     # 没卡片了（到底 or 被拦），别空转
+
+            before = len(result.items)
+            for row in raw:
+                if len(result.items) >= limit:
+                    break
+                mid = str(row["mid"])
+                if mid in seen:           # 微博翻页偶有重复卡片
+                    continue
+                seen.add(mid)
+                href = row.get("url") or ""
+                if href.startswith("//"):
+                    href = "https:" + href
+                ahref = row.get("author_href") or ""
+                uid = ""
+                m = re.search(r"/(?:u/)?(\d{5,})", ahref)
+                if m:
+                    uid = m.group(1)
+                result.items.append(Item(
+                    item_key=mid,
+                    url=normalize_weibo_url(href),
+                    title=(row.get("text") or "")[:60],
+                    content=row.get("text") or "",
+                    author=Author(name=row.get("author_name"), id=uid or None),
+                    published_at=None,  # 搜索卡片只有「今天16:40」这种相对时间，不硬解
+                    stats={},
+                ))
+            if len(result.items) == before:
+                break                     # 整页都是重复，再翻也没意义
+            pn += 1
 
         if not result.items:
             result.errors.append(ItemError(
-                url=url, error="搜索页未解析到卡片 —— 选择器可能失效或被风控拦截"))
+                url=last_url, error="搜索页未解析到卡片 —— 选择器可能失效或被风控拦截"))
 
         if with_comments and comment_limit:
             await self._attach_comments(page, result, comment_limit)

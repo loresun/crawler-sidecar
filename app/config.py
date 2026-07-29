@@ -31,6 +31,8 @@ class Settings:
         self.min_sleep: float = float(os.getenv("CRAWLER_MIN_SLEEP", "0.8"))
         self.max_sleep: float = float(os.getenv("CRAWLER_MAX_SLEEP", "2.5"))
         self.nav_timeout_ms: int = int(os.getenv("CRAWLER_NAV_TIMEOUT_MS", "30000"))
+        # CDP 握手要枚举全部 target，用户那个 Chrome 常开几十个标签，给宽点
+        self.cdp_timeout_ms: int = int(os.getenv("CRAWLER_CDP_TIMEOUT_MS", "60000"))
         # 独立模式：抓完自己存进本地库，并开放自带界面。
         # 关着（默认）就是纯边车 —— 只抓不存，结果交给 8305 入库。
         self.standalone: bool = os.getenv("CRAWLER_STANDALONE", "0") in ("1", "true", "True")

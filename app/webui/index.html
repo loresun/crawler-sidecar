@@ -115,7 +115,7 @@ code{background:var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
           <input id="in-target" style="width:100%" placeholder="例如：AI 编程">
         </div>
         <div><label>平台</label><select id="in-platform"></select></div>
-        <div><label>条数</label><input id="in-limit" type="number" value="20" min="1" max="50" style="width:80px"></div>
+        <div><label>条数</label><input id="in-limit" type="number" value="20" min="1" max="200" style="width:80px"></div>
         <div><label>评论</label>
           <label style="display:flex;align-items:center;gap:6px;color:var(--text);font-size:14px;margin:0">
             <input id="in-comments" type="checkbox" checked style="width:auto">采评论
@@ -165,7 +165,7 @@ code{background:var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
           <option value="search">关键词</option><option value="creator">按账号</option>
         </select></div>
         <div><label>条数</label>
-          <input id="sf-limit" type="number" value="20" min="1" max="50" style="width:80px"></div>
+          <input id="sf-limit" type="number" value="20" min="1" max="200" style="width:80px"></div>
       </div>
       <div class="row" style="align-items:flex-end;margin-top:12px">
         <div style="flex:1;min-width:240px"><label id="sf-targets-label">关键词（多个用逗号或换行分隔）</label>
@@ -201,10 +201,25 @@ const fmt = (v) => v ? String(v).replace('T',' ').slice(0,16) : '—';
 
 const S = {mode:'search', tab:'run', offset:0, limit:20, total:0, platforms:[]};
 
+// FastAPI 的 detail 有两种形态：普通报错是字符串，422 校验错误是
+// [{loc:[...], msg:"..."}] 这种对象数组。早先直接塞进 new Error()，
+// 数组会被 toString 成 "[object Object]"，报错等于没报。
+function errText(detail, status) {
+  if (typeof detail === 'string' && detail) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return detail.map(e => {
+      const field = Array.isArray(e.loc) ? e.loc[e.loc.length - 1] : '';
+      return (field ? field + '：' : '') + (e.msg || JSON.stringify(e));
+    }).join('；');
+  }
+  if (detail && typeof detail === 'object') return JSON.stringify(detail);
+  return 'HTTP ' + status;
+}
+
 async function api(url, opts) {
   const r = await fetch(url, opts);
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+  if (!r.ok) throw new Error(errText(d.detail, r.status));
   return d;
 }
 

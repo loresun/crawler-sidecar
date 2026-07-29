@@ -20,7 +20,7 @@ router = APIRouter()
 
 class SearchReq(BaseModel):
     keyword: str
-    limit: int = Field(20, ge=1, le=50)
+    limit: int = Field(20, ge=1, le=200)
     page: int = Field(1, ge=1)
     with_comments: bool = True
     comment_limit: int = Field(20, ge=0, le=100)
@@ -34,7 +34,7 @@ class DetailReq(BaseModel):
 
 class CreatorReq(BaseModel):
     user_id: str
-    limit: int = Field(20, ge=1, le=50)
+    limit: int = Field(20, ge=1, le=200)
     with_comments: bool = True
     comment_limit: int = Field(20, ge=0, le=100)
 
@@ -141,7 +141,7 @@ class ScheduleReq(BaseModel):
     platforms: List[str]
     targets: List[str]
     enabled: bool = True
-    limit: int = Field(20, ge=1, le=50)
+    limit: int = Field(20, ge=1, le=200)
     with_comments: bool = True
     comment_limit: int = Field(20, ge=0, le=100)
 

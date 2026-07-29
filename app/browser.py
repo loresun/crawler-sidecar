@@ -63,11 +63,24 @@ async def _ensure_browser() -> Any:
             return _browser
         if _playwright is None:
             _playwright = await async_playwright().start()
-        try:
-            _browser = await _playwright.chromium.connect_over_cdp(
-                s.cdp_url, timeout=15000)
-        except Exception as exc:  # noqa: BLE001
-            raise BrowserUnavailableError(f"连不上 CDP {s.cdp_url}: {exc}") from exc
+        # 握手会枚举浏览器里所有 target。用户日常那个 Chrome 常开着几十个标签
+        # （实测 47 个 target），15s 偶尔不够，pm2 重启后第一次连尤其容易踩到。
+        # 所以给足超时并重试一次，而不是直接报「连不上」。
+        last: Exception | None = None
+        for i in range(2):
+            try:
+                _browser = await _playwright.chromium.connect_over_cdp(
+                    s.cdp_url, timeout=s.cdp_timeout_ms)
+                last = None
+                break
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+                log.warning("CDP 握手失败(%d/2) %s: %s", i + 1, s.cdp_url,
+                            str(exc)[:120])
+                await asyncio.sleep(2.0)
+        if last is not None:
+            raise BrowserUnavailableError(
+                f"连不上 CDP {s.cdp_url}（已重试）: {last}") from last
         log.info("已接管 CDP %s", s.cdp_url)
     return _browser
 
