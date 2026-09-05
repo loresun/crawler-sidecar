@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 from app.browser import get_page
@@ -197,6 +197,13 @@ async def api_schedule_run(sid: int) -> Dict[str, Any]:
 
 
 _WEBUI_DIR = Path(__file__).resolve().parent / "webui"
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+@router.get("/llms.txt", response_class=FileResponse)
+async def llms_txt() -> FileResponse:
+    """服务自描述文档，供 LLM/审计工具发现本服务的接口与踩坑。"""
+    return FileResponse(_PROJECT_ROOT / "llms.txt", media_type="text/plain")
 
 
 @router.get("/", response_class=HTMLResponse)

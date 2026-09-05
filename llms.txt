@@ -1,0 +1,80 @@
+# Crawler Sidecar (`:8313` 知乎/微博/贴吧采集 sidecar)
+
+> 接管本机 9222 上已登录的 Chrome（Playwright `connect_over_cdp`），替 8305 跑关键词搜索 / 详情抓取 / 账号追更。零 cookie 维护、零扫码。FastAPI + Playwright。两种形态：`CRAWLER_STANDALONE=0`（默认，边车模式）由 8305 调度与入库；`CRAWLER_STANDALONE=1` 自带 SQLite/MySQL + 内嵌 webui，可独立分发。
+
+## 身份
+
+- pm2 name: `crawler-sidecar`
+- 端口: `8313`（监听 `127.0.0.1`，由 `app/config.py` + `ecosystem.config.js` 控制）
+- 框架: FastAPI（uvicorn，入口 `app/main.py`，路由 `app/routes.py`）
+- 引擎: Playwright + Chromium over CDP，连接到 `http://127.0.0.1:9222`
+- 数据源: 浏览器 DOM（接管登录态），不直连平台 API
+- 存储: 边车模式不落库；独立模式 `CRAWLER_DB_BACKEND=sqlite|mysql`（表前缀 `crawler_`）
+- 调度: 边车模式归 8305；独立模式自带 APScheduler（规则存库）
+
+## 业务接口
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/` | 自带 webui（独立模式有数据时显示列表） |
+| GET | `/manual` | 随项目分发的使用手册（HTML） |
+| GET | `/healthz` | 浏览器连通性 + 三平台登录态（8305 派活前必查） |
+| POST | `/crawl/{platform}/search` | 关键词搜索（body: `keyword`, `limit`, `page`, `with_comments`, `comment_limit`） |
+| POST | `/crawl/{platform}/detail` | 按 URL 列表取正文（body: `urls[]`, `with_comments`, `comment_limit`） |
+| POST | `/crawl/{platform}/creator` | 账号追更（body: `user_id`, `limit`, ...，额外返回 `profile`） |
+| GET | `/api/stats` · `/api/documents` · `/api/documents/{id}` · `/api/accounts` | 独立模式的数据接口（边车模式 409） |
+| GET/POST | `/api/schedules` | 独立模式的定时规则 CRUD |
+| PUT/DELETE | `/api/schedules/{id}` | 修改/删除定时规则 |
+| POST | `/api/schedules/{id}/run` | 立即跑一次（不等 cron） |
+| GET | `/llms.txt` | 本文件 |
+
+`platform ∈ {zhihu, weibo, tieba}`。统一返回 `{platform, items[], comments[], profile?, errors[]}`。
+
+## 调用样例
+
+```bash
+# 健康检查（含登录态）
+/usr/bin/curl --noproxy '*' -sS http://127.0.0.1:8313/healthz
+
+# 微博关键词搜索
+/usr/bin/curl --noproxy '*' -sS -X POST http://127.0.0.1:8313/crawl/weibo/search \
+  -H 'Content-Type: application/json' \
+  -d '{"keyword":"AI 出版","limit":20,"with_comments":true}'
+
+# 知乎按 URL 抓详情
+/usr/bin/curl --noproxy '*' -sS -X POST http://127.0.0.1:8313/crawl/zhihu/detail \
+  -H 'Content-Type: application/json' \
+  -d '{"urls":["https://www.zhihu.com/question/123456"],"with_comments":false}'
+
+# 贴吧追更（user_id 必须是 portrait，形如 tb.1.xxxx.yyyy）
+/usr/bin/curl --noproxy '*' -sS -X POST http://127.0.0.1:8313/crawl/tieba/creator \
+  -H 'Content-Type: application/json' \
+  -d '{"user_id":"tb.1.xxx.yyy","limit":50,"with_comments":true}'
+```
+
+```python
+import httpx
+r = httpx.post("http://127.0.0.1:8313/crawl/zhihu/search",
+               json={"keyword": "AI 出版", "limit": 20},
+               timeout=60)
+print(r.json())
+```
+
+## 必踩坑
+
+- **接管 context 必须是 `browser.contexts[0]`**（README 明确警告）：改成 `new_context()` 会变成干净上下文，登录 cookie 全部丢失。代码里 `app/browser.py` 已写死。
+- **微博搜索链接带 `?refer_flag=`**：8305 用 `source_url` 做去重键，所以 `normalize_weibo_url` 会剥掉查询参数——别据此判定"链接被改坏"。
+- **知乎 `limit` 不能直接透传给 search_v3**：搜索结果混着 `ai_zhida` / `knowledge_ad` / `relevant_query` 非内容卡，实测 20 条里只有 16 条可入库；实现里固定 20 条/页翻页滤够为止。`answer` 对象常缺 `question` 字段，缺 qid 时退到 `/answer/{id}`。
+- **贴吧 `card_list[]` 只有 `cardStyle=="thread"` 是帖子**；作者字段叫 `user` 不是 `author`，主键 `user_id` 不是 `id`，`portrait` 是完整头像 URL（要抠 `tb.1.x.y` 段）。PC 页 `/p/{tid}` 的 `.d_post_content` 等选择器**全 0 命中**（未服务端渲染），必须用移动版 `/mo/q/m?kz={tid}`；楼层选择器是 `li.post_list_item` + 内部 `div.content`，曾用 `div[class*=post]` 会匹配到"发表回复"表单，抓回垃圾。
+- **贴吧网页版只渲染前几条回复**：页面明写"打开贴吧 App 查看全部"，这是平台限制不是 bug。
+- **数据接口在边车模式返回 409**：`/api/stats` `/api/documents` 等只在 `CRAWLER_STANDALONE=1` 时生效；HTTP 契约层里有 `_require_standalone()` 显式守卫。
+- **健康检查是派活前提**：`browser_connected:false` → 先看 9222 的 Chrome（`cdp-perm-watchdog` 保活）；某平台 `logged_in:false` → 在那个 Chrome 里重新登录，**无需重启本服务**。
+
+## 文件入口
+
+- 启动器: `run.py`（先 `lsof -ti tcp:8313 | xargs kill`，再 `uvicorn app.main:app`）
+- 应用工厂: `app/main.py`（异常映射 + scheduler 启动）
+- 路由: `app/routes.py`（HTTP 契约层，无平台逻辑）
+- 浏览器/CDP: `app/browser.py`（Playwright 单例）
+- 平台实现: `app/platforms/{base,zhihu,weibo,tieba}.py`
+- pm2 配置: `ecosystem.config.js`
