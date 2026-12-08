@@ -2,9 +2,17 @@
 from __future__ import annotations
 
 import logging
+import sys
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+_KIT_PYTHON = Path("/Users/sun/codebase/projects/local-service-kit/python")
+if _KIT_PYTHON.is_dir() and str(_KIT_PYTHON) not in sys.path:
+    sys.path.insert(0, str(_KIT_PYTHON))
+
+from local_service_kit.perf import attach_perf_middlewares  # noqa: E402
 
 from app.errors import CrawlerError
 from app.routes import router
@@ -34,6 +42,7 @@ def create_app() -> FastAPI:
             log.warning("定时调度启动失败（采集不受影响）: %s", exc)
 
     app.include_router(router)
+    attach_perf_middlewares(app)
     from app.platforms import REGISTRY
     log.info("crawler-sidecar ready, platforms=%s", list(REGISTRY))
     return app

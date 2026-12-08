@@ -4,3 +4,27 @@ __pycache__/
 logs/
 .env
 data/
+
+# >>> wave1-git-hygiene >>>
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.log
+*.bak*
+backups/
+.rollback/
+venv/
+node_modules/
+.pytest_cache/
+.code-review-graph/
+.DS_Store
+.env.*
+!.env.example
+data/*.db*
+*.pid
+*.key
+*.pem
+nas.env
+secrets.*
+# <<< wave1-git-hygiene <<<

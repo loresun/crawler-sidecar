@@ -31,10 +31,19 @@ _MEMBER_INCLUDE = ("follower_count,answer_count,articles_count,"
                    "voteup_count,headline")
 
 
-def html_to_text(html: Optional[str]) -> str:
-    """知乎正文是 HTML，转成带段落分隔的纯文本（markdown 里也读得通）。"""
+def html_to_text(html: Any) -> str:
+    """知乎正文是 HTML，转成带段落分隔的纯文本（markdown 里也读得通）。
+
+    搜索结果的 excerpt 偶尔是 list（多段高亮片段）而不是 str，直接进正则
+    会抛 TypeError: expected string or bytes-like object, got 'list'，
+    整组采集随之 500。这里先归一成字符串再处理。
+    """
     if not html:
         return ""
+    if isinstance(html, (list, tuple)):
+        html = "".join(str(part) for part in html)
+    elif not isinstance(html, str):
+        html = str(html)
     text = _BLOCK_TAGS.sub("\n", html)
     text = _TAGS.sub("", text)
     text = html_mod.unescape(text)

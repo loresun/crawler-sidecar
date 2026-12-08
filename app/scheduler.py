@@ -186,7 +186,7 @@ async def run_schedule(sid: int) -> Dict[str, Any]:
                         res = await impl.creator(page, target, s["limit"],
                                                  s["with_comments"], s["comment_limit"])
                         kw = None
-                saved = store.save_result(res.model_dump(), keyword=kw)
+                saved = await asyncio.to_thread(store.save_result, res.model_dump(), keyword=kw)
                 out["ok"] += 1
                 out["saved"] += saved["saved"]
                 out["details"].append({"platform": platform, "target": target,
@@ -201,7 +201,7 @@ async def run_schedule(sid: int) -> Dict[str, Any]:
             await asyncio.sleep(INTER_TASK_SLEEP)
 
     status = f"成功 {out['ok']} / 失败 {out['failed']}"
-    _mark_run(sid, status, out["saved"])
+    await asyncio.to_thread(_mark_run, sid, status, out["saved"])
     log.info("[sched] 规则 %s 完成：%s，新增 %d", s["name"], status, out["saved"])
     return out
 

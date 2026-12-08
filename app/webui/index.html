@@ -200,7 +200,8 @@ const LABEL = {zhihu:'知乎', weibo:'微博', tieba:'贴吧'};
 const lab = (p) => LABEL[p] || p;
 const fmt = (v) => v ? String(v).replace('T',' ').slice(0,16) : '—';
 
-const S = {mode:'search', tab:'run', offset:0, limit:20, total:0, platforms:[]};
+const DEFAULT_PLATFORMS = ['weibo', 'zhihu', 'tieba'];
+const S = {mode:'search', tab:'run', offset:0, limit:20, total:0, platforms:[...DEFAULT_PLATFORMS]};
 
 // FastAPI 的 detail 有两种形态：普通报错是字符串，422 校验错误是
 // [{loc:[...], msg:"..."}] 这种对象数组。早先直接塞进 new Error()，
@@ -225,30 +226,46 @@ async function api(url, opts) {
 }
 
 // ---------- 健康 / 统计 ----------
-async function loadHealth() {
+async function loadHealth(opts = {}) {
+  const deep = Boolean(opts.deep);
+  const refresh = Boolean(opts.refresh);
+  const url = deep ? ('/healthz?deep=1' + (refresh ? '&refresh=1' : '')) : '/healthz';
   $('#btn-health').textContent = '检查中…';
   try {
-    const h = await api('/healthz');
-    S.platforms = Object.keys(h.platforms || {});
+    const h = await api(url);
+    const platMap = h.platforms || {};
+    const keys = Object.keys(platMap);
+    S.platforms = keys.length ? keys : [...DEFAULT_PLATFORMS];
     $('#platform-cards').innerHTML = S.platforms.map(p => {
-      const li = h.platforms[p].logged_in;
+      const info = platMap[p];
+      let pillHtml;
+      if (info && typeof info.logged_in === 'boolean') {
+        pillHtml = `<span class="pill ${info.logged_in ? 'ok' : 'bad'}">${info.logged_in ? '已登录' : '未登录'}</span>`;
+      } else {
+        pillHtml = '<span class="pill muted">待自检</span>';
+      }
       return `<div class="card"><div class="between" style="margin-bottom:6px">
           <strong>${esc(lab(p))}</strong>
-          <span class="pill ${li ? 'ok' : 'bad'}">${li ? '已登录' : '未登录'}</span>
+          ${pillHtml}
         </div><div class="stat" id="pc-${p}">—</div></div>`;
     }).join('');
     const sel = ['#in-platform', '#f-platform'];
     sel.forEach((s, i) => {
       const el = $(s);
+      const prev = el.value;
       const head = i === 1 ? '<option value="">全部</option>' : '';
       el.innerHTML = head + S.platforms.map(p =>
         `<option value="${p}">${esc(lab(p))}</option>`).join('');
+      if (prev && (prev === '' || S.platforms.includes(prev))) {
+        el.value = prev;
+      }
     });
+    syncMode();
     if (!h.browser_connected) {
       showBanner('浏览器连不上（CDP）。确认 Chrome 带 --remote-debugging-port=9222 在跑：'
         + '<code>curl 127.0.0.1:9222/json/version</code>' + (h.error ? '<br>' + esc(h.error) : ''));
     } else { hideBanner(); }
-    $('#btn-health').textContent = h.ok ? '状态正常' : '有异常';
+    $('#btn-health').textContent = h.ok ? (deep ? '状态正常' : '自检') : '有异常';
   } catch (e) {
     showBanner('自检失败：' + esc(e.message));
     $('#btn-health').textContent = '自检';
@@ -568,7 +585,7 @@ async function loadSchedules() {
   }
 }
 
-$('#btn-health').onclick = () => { loadHealth(); loadStats(); };
+$('#btn-health').onclick = () => { loadHealth({deep: true, refresh: true}); loadStats(); };
 syncMode();
 loadHealth().then(loadStats);
 </script>

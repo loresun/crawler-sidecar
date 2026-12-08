@@ -76,6 +76,12 @@ def test_search_hit_to_item_skips_unsupported_types():
     assert search_hit_to_item({}) is None
 
 
+def test_html_to_text_handles_list_excerpt():
+    """搜索结果的 excerpt 偶尔是 list（多段高亮片段）—— 不能抛 TypeError。"""
+    assert html_to_text(["<p>第一段</p>", "<p>第二段</p>"]) == "第一段\n\n第二段"
+    assert html_to_text([]) == ""
+
+
 def test_search_hit_to_item_falls_back_to_excerpt():
     """搜索结果常只给 excerpt 不给 content —— 不能落一条空正文。"""
     item = search_hit_to_item({
@@ -83,6 +89,17 @@ def test_search_hit_to_item_falls_back_to_excerpt():
                    "question": {"id": "1", "name": "q"}},
     })
     assert item.content == "摘要"
+
+
+def test_search_hit_to_item_accepts_list_excerpt():
+    """excerpt 为 list 时也要能落正文，不能整组 500。"""
+    item = search_hit_to_item({
+        "object": {"type": "answer", "id": "10",
+                   "excerpt": ["<p>片段一</p>", "<p>片段二</p>"],
+                   "question": {"id": "1", "name": "q"}},
+    })
+    assert item is not None
+    assert item.content == "片段一\n\n片段二"
 
 
 def test_profile_from_member_has_no_following_count():

@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import logging
 import random
+import urllib.request
 from typing import Any, AsyncIterator, Optional
 
 from playwright.async_api import Page, async_playwright
@@ -110,6 +111,34 @@ async def goto(page: Page, url: str, *, attempts: int = 2) -> None:
             if i + 1 < attempts:
                 await asyncio.sleep(2.0)
     raise last  # type: ignore[misc]
+
+
+def has_active_browser() -> bool:
+    """只读判断当前进程是否已持有活的 CDP 连接（纯内存，零阻塞）。"""
+    return bool(_browser is not None and _browser.is_connected())
+
+
+async def is_connected(*, timeout: float = 0.3) -> bool:
+    """轻量探活：优先读已有连接状态，否则以短超时探测 CDP /json/version，绝不触发 4s 重试握手。
+
+    常驻监控请用它，不要用 /healthz?deep=1 —— 深度检查会新开页面访问
+    微博/知乎/贴吧，高频调用会在用户 Chrome 里反复弹标签。
+    """
+    if has_active_browser():
+        return True
+    cdp_url = get_settings().cdp_url.rstrip("/")
+    target = f"{cdp_url}/json/version"
+
+    def _probe_cdp() -> bool:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(target, method="GET")
+        with opener.open(req, timeout=timeout) as resp:
+            return int(resp.status) == 200
+
+    try:
+        return await asyncio.to_thread(_probe_cdp)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 @contextlib.asynccontextmanager

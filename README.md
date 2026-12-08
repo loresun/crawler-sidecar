@@ -64,7 +64,7 @@ playwright driver 与 CDP 连接是模块级单例并按需重连（每请求起
 | POST | `/crawl/{platform}/search` | 关键词搜索 |
 | POST | `/crawl/{platform}/detail` | 按链接取正文 |
 | POST | `/crawl/{platform}/creator` | 账号追更，额外返回 `profile` |
-| GET | `/healthz` | 浏览器连通性 + 各平台登录态 |
+| GET | `/healthz` | 浏览器连通性（默认轻量、不开页面；`?deep=1` 才查登录态，结果缓存 10 分钟） |
 | GET | `/` | 自带界面（仅独立模式有数据） |
 | GET | `/manual` | 使用手册（随项目分发，不用另找文档） |
 | GET | `/api/stats` · `/api/documents` · `/api/documents/{id}` · `/api/accounts` | 独立模式的数据接口；边车模式下返回 409 |

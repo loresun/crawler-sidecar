@@ -33,8 +33,12 @@
 ## 调用样例
 
 ```bash
-# 健康检查（含登录态）
+# 健康检查（轻量档：只探 CDP 连接，不开标签页。常驻监控/探针一律用这个）
 /usr/bin/curl --noproxy '*' -sS http://127.0.0.1:8313/healthz
+
+# 健康检查（深度档：会新开页面访问微博/知乎/贴吧查登录态，结果缓存 10 分钟。
+# ⚠️ 高频调用会在用户 Chrome 里反复弹标签，只在派活前查一次）
+/usr/bin/curl --noproxy '*' -sS "http://127.0.0.1:8313/healthz?deep=1"
 
 # 微博关键词搜索
 /usr/bin/curl --noproxy '*' -sS -X POST http://127.0.0.1:8313/crawl/weibo/search \
