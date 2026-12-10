@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from app.browser import get_page, is_connected
+from app.browser import get_page, is_connected, reset_cdp_neg_cache
 from app.config import get_settings
 from app.models import CrawlResult
 from app.platforms import REGISTRY
@@ -229,6 +229,7 @@ async def manual() -> str:
 
 _HEALTH_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
 _HEALTH_CACHE_TTL_SEC = 600.0
+_HEALTH_FAIL_TTL_SEC = 15.0
 _LIGHT_HEALTH_CACHE: Dict[str, Any] = {"ts": 0.0, "browser_connected": False}
 _LIGHT_HEALTH_CACHE_TTL_SEC = 15.0
 
@@ -268,6 +269,8 @@ async def healthz(deep: int = 0, refresh: int = 0) -> Dict[str, Any]:
             "platforms": {},
         }
 
+    if refresh:
+        reset_cdp_neg_cache()
     now = time.time()
     cached = _HEALTH_CACHE["data"]
     if not refresh and cached and (now - float(_HEALTH_CACHE["ts"])) < _HEALTH_CACHE_TTL_SEC:
@@ -295,4 +298,7 @@ async def healthz(deep: int = 0, refresh: int = 0) -> Dict[str, Any]:
         _HEALTH_CACHE["data"] = out
     except Exception as exc:  # noqa: BLE001
         out["error"] = str(exc)[:300]
+        # 失败结果按 15s 短 TTL 写入缓存，避免连续探测把 Chrome 断连放大成阻塞风暴
+        _HEALTH_CACHE["ts"] = now - _HEALTH_CACHE_TTL_SEC + _HEALTH_FAIL_TTL_SEC
+        _HEALTH_CACHE["data"] = out
     return out

@@ -11,7 +11,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import random
+import time
 import urllib.request
 from typing import Any, AsyncIterator, Optional
 
@@ -26,6 +28,40 @@ _playwright: Any = None
 _browser: Any = None
 _semaphore: Optional[asyncio.Semaphore] = None
 _connect_lock: Optional[asyncio.Lock] = None
+
+# CDP 不可达负缓存：Chrome 未启动时避免每次请求重复触发 4s Playwright 握手超时
+_DEFAULT_CDP_NEG_CACHE_SEC = 15.0
+_cdp_fail_until: float = 0.0
+_cdp_last_error: str = ""
+
+
+def reset_cdp_neg_cache() -> None:
+    """清空 CDP 不可达负缓存，供显式 refresh=1 或单元测试调用。"""
+    global _cdp_fail_until, _cdp_last_error
+    _cdp_fail_until = 0.0
+    _cdp_last_error = ""
+
+
+def _neg_cache_seconds() -> float:
+    try:
+        return max(0.0, float(os.getenv("CRAWLER_CDP_NEG_CACHE_SEC", str(_DEFAULT_CDP_NEG_CACHE_SEC))))
+    except ValueError:
+        return _DEFAULT_CDP_NEG_CACHE_SEC
+
+
+def _probe_cdp_http(cdp_url: str, timeout: float = 0.4) -> tuple[bool, str]:
+    """通过纯 HTTP 短超时预检 Chrome CDP /json/version，绕过系统代理以免误伤本机回环。"""
+    target = f"{cdp_url.rstrip("/")}/json/version"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(target, method="GET")
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            status = int(resp.status)
+            if status == 200:
+                return True, ""
+            return False, f"HTTP {status}"
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
 
 
 def _pick_context(browser: Any) -> Any:
@@ -53,15 +89,35 @@ def _get_connect_lock() -> asyncio.Lock:
 
 
 async def _ensure_browser() -> Any:
-    """拿到一个活的 CDP 连接；断了就重连。"""
-    global _playwright, _browser
+    """拿到一个活的 CDP 连接；断了就重连，不可达时 0.4s 预检快失败并进入负缓存冷却。"""
+    global _playwright, _browser, _cdp_fail_until, _cdp_last_error
     if _browser is not None and _browser.is_connected():
         return _browser
     s = get_settings()
+    if time.monotonic() < _cdp_fail_until:
+        raise BrowserUnavailableError(
+            f"CDP 处于不可达冷却期 {s.cdp_url}: {_cdp_last_error}"
+        )
     async with _get_connect_lock():
-        # 双检：等锁期间可能已被别的协程连上
+        # 双检：等锁期间可能已被别的协程连上或刚进入冷却期
         if _browser is not None and _browser.is_connected():
             return _browser
+        if time.monotonic() < _cdp_fail_until:
+            raise BrowserUnavailableError(
+                f"CDP 处于不可达冷却期 {s.cdp_url}: {_cdp_last_error}"
+            )
+        # 仅当 Chrome CDP HTTP 端确实响应 200 时才拉起 Playwright 枚举 target，
+        # 否则立刻设置负缓存并快速失败，避免 2 次重试 + sleep(2.0) 卡死调用方 4 秒。
+        ok, reason = await asyncio.to_thread(_probe_cdp_http, s.cdp_url, 0.4)
+        if not ok:
+            neg_sec = _neg_cache_seconds()
+            _cdp_fail_until = time.monotonic() + neg_sec
+            _cdp_last_error = reason
+            log.warning("CDP 预检不可达，进入 %.1fs 冷却 %s: %s", neg_sec, s.cdp_url, reason[:120])
+            raise BrowserUnavailableError(f"连不上 CDP {s.cdp_url}: {reason}")
+        _cdp_fail_until = 0.0
+        _cdp_last_error = ""
+
         if _playwright is None:
             _playwright = await async_playwright().start()
         # 握手会枚举浏览器里所有 target。用户日常那个 Chrome 常开着几十个标签
@@ -80,6 +136,8 @@ async def _ensure_browser() -> Any:
                             str(exc)[:120])
                 await asyncio.sleep(2.0)
         if last is not None:
+            _cdp_fail_until = time.monotonic() + _neg_cache_seconds()
+            _cdp_last_error = str(last)
             raise BrowserUnavailableError(
                 f"连不上 CDP {s.cdp_url}（已重试）: {last}") from last
         log.info("已接管 CDP %s", s.cdp_url)
@@ -127,16 +185,9 @@ async def is_connected(*, timeout: float = 0.3) -> bool:
     if has_active_browser():
         return True
     cdp_url = get_settings().cdp_url.rstrip("/")
-    target = f"{cdp_url}/json/version"
-
-    def _probe_cdp() -> bool:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        req = urllib.request.Request(target, method="GET")
-        with opener.open(req, timeout=timeout) as resp:
-            return int(resp.status) == 200
-
     try:
-        return await asyncio.to_thread(_probe_cdp)
+        ok, _ = await asyncio.to_thread(_probe_cdp_http, cdp_url, timeout)
+        return ok
     except Exception:  # noqa: BLE001
         return False
 
